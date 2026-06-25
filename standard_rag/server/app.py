@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from standard_rag.config import Settings
 from standard_rag.core.types import Document
+from standard_rag.evaluate.benchmarks import build_benchmark
 from standard_rag.evaluate.benchmarks.mini import MiniBenchmark
 from standard_rag.evaluate.dataset import GoldenSample
 from standard_rag.evaluate.runner import EvalRunner
@@ -187,20 +188,27 @@ def create_app(settings: Settings | None = None, client: RAGClient | None = None
 
     @app.post("/admin/eval")
     def run_eval(benchmark: str = "mini", top_k: int = 10):
-        """跑 mini benchmark 评估，返回指标报告。"""
-        if benchmark != "mini":
-            raise HTTPException(status_code=400, detail="目前仅支持 mini benchmark")
-        bm = MiniBenchmark()
-        corpus, queries, qrels = bm.load()
+        """跑 benchmark 评估，返回指标报告。支持 mini / mteb_zh / dureader / beir。"""
+        bm = build_benchmark(benchmark)
+        if bm is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"未知 benchmark '{benchmark}'；支持：mini / mteb_zh / dureader",
+            )
+        try:
+            corpus, queries, qrels = bm.load()
+        except NotImplementedError as e:
+            raise HTTPException(status_code=404, detail=str(e))
         # 灌库到 eval 租户（先清同 doc_id 旧数据）
         for doc_id, text in corpus.items():
             rag.ingest_pipeline.ingest_document(Document(
-                doc_id=doc_id, source=f"mini://{doc_id}", mime="text/plain",
+                doc_id=doc_id, source=f"{benchmark}://{doc_id}", mime="text/plain",
                 content=text, tenant_id="eval",
             ))
         samples = [
             GoldenSample(query_id=qid, query=q, positive_doc_ids=qrels[qid])
             for qid, q in queries.items()
+            if qrels.get(qid)
         ]
         runner = EvalRunner(
             retriever=rag.retriever, samples=samples,
