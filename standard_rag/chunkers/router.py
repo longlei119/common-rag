@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from standard_rag.chunkers.code import CodeChunker
 from standard_rag.chunkers.recursive import RecursiveChunker
 from standard_rag.chunkers.structural import StructuralChunker
 from standard_rag.core.interfaces import Chunker
@@ -14,6 +15,7 @@ class ChunkerRouter:
     def __init__(self, chunk_size: int = 512, overlap: int = 64):
         self._recursive = RecursiveChunker(chunk_size=chunk_size, overlap=overlap)
         self._structural = StructuralChunker(chunk_size=chunk_size, overlap=overlap)
+        self._code = CodeChunker()
         self._default = self._recursive
 
     def select(self, doc: Document) -> Chunker:
@@ -23,6 +25,11 @@ class ChunkerRouter:
             return self._structural
         if mime in {"text/html", "application/xhtml+xml"} or ext in {"html", "htm"}:
             return self._structural
+        # 代码：按 mime 前缀或 meta.language 判定
+        if mime.startswith("text/x-") or mime in {"text/javascript", "text/typescript", "application/sql"}:
+            return self._code
+        if doc.meta.get("language"):
+            return self._code
         return self._default
 
     def chunk(self, doc: Document):
