@@ -54,6 +54,8 @@ packages = [
   "standard_rag.chunkers",
   "standard_rag.loaders",
   "standard_rag.embedders",
+  "standard_rag.embedders.local",
+  "standard_rag.embedders.remote",
   "standard_rag.stores",
   "standard_rag.stores.vector",
   "standard_rag.stores.keyword",

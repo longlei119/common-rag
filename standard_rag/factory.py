@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from standard_rag.config import Settings
 from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, VectorStore
-from standard_rag.embedders.hashing import HashingEmbedder
+from standard_rag.embedders.registry import build_embedder as _build_embedder
 from standard_rag.llm.stub import StubLLM
 from standard_rag.retrieval.hybrid import HybridRetriever
 from standard_rag.stores.keyword.bm25 import InMemoryBM25Store
@@ -12,12 +12,7 @@ from standard_rag.stores.vector.inmemory import InMemoryVectorStore
 
 
 def build_embedder(s: Settings) -> Embedder:
-    p = s.embedder.provider.lower()
-    if p == "hashing":
-        return HashingEmbedder(dim=s.embedder.dim)
-    # TODO: bge_m3 / openai / cohere / jina
-    # 未知 provider 回退到 hashing（测试友好）
-    return HashingEmbedder(dim=s.embedder.dim)
+    return _build_embedder(s)
 
 
 def build_vector_store(s: Settings) -> VectorStore:
