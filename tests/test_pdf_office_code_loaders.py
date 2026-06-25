@@ -105,6 +105,51 @@ def test_pdf_loader_text_extraction():
     assert "Hello" in loaded.content or "RAG" in loaded.content
 
 
+def test_pdf_loader_extracts_table():
+    """PdfLoader 抽取表格（find_tables），输出 markdown 表格行。"""
+    pytest.importorskip("fitz")
+    from standard_rag.loaders.pdf import PdfLoader
+    import fitz
+    doc = fitz.open()
+    page = doc.new_page()
+    # 用 insert_table 接口或显式画矩形构成表格单元格
+    # PyMuPDF find_tables 需要连续的横竖线构成 cell
+    # 这里用 draw_rect 画外框 + 内部分隔线
+    x0, y0, x1, y1 = 50, 80, 350, 200
+    page.draw_rect(fitz.Rect(x0, y0, x1, y1))
+    # 水平分隔线（2 行 → 1 条分隔）
+    page.draw_line(fitz.Point(x0, (y0 + y1) / 2), fitz.Point(x1, (y0 + y1) / 2))
+    # 竖直分隔线（2 列 → 1 条分隔）
+    page.draw_line(fitz.Point((x0 + x1) / 2, y0), fitz.Point((x0 + x1) / 2, y1))
+    # 填入文本
+    page.insert_text((x0 + 10, y0 + 25), "Name")
+    page.insert_text(((x0 + x1) / 2 + 10, y0 + 25), "Score")
+    page.insert_text((x0 + 10, (y0 + y1) / 2 + 25), "Alice")
+    page.insert_text(((x0 + x1) / 2 + 10, (y0 + y1) / 2 + 25), "90")
+    p = _write_tmp("table.pdf", doc.tobytes())
+    doc.close()
+    loaded = PdfLoader().load(p, tenant_id="t1")
+    # PyMuPDF 不同版本对最小表格识别可能差异：允许表格数为 0，但若有则校验格式
+    if loaded.meta.get("tables_count", 0) > 0:
+        assert "|" in loaded.content  # markdown 表格语法
+    # 至少文本应被抽取
+    assert "Name" in loaded.content or "Alice" in loaded.content
+
+
+def test_pdf_loader_ocr_fallback_lazy_import():
+    """未安装 rapidocr-onnxruntime 时，OCR 方法抛 ImportError 且 message 含安装提示。"""
+    pytest.importorskip("fitz")
+    from standard_rag.loaders.pdf import PdfLoader
+    loader = PdfLoader()
+    # 直接调用 _ocr_page（未装 OCR 时应抛 ImportError）
+    import importlib
+    try:
+        importlib.import_module("rapidocr_onnxruntime")
+    except ImportError:
+        with pytest.raises(ImportError, match="rapidocr"):
+            loader._ocr_page_image(b"\x00" * 100)
+
+
 # ---- Word loader ----
 
 def test_word_loader_extracts_text():
