@@ -46,6 +46,12 @@ packages = [
   "standard_rag.core",
   "standard_rag.chunkers",
   "standard_rag.loaders",
+  "standard_rag.embedders",
+  "standard_rag.stores",
+  "standard_rag.stores.vector",
+  "standard_rag.stores.keyword",
+  "standard_rag.retrieval",
+  "standard_rag.ingest",
 ]
 include-package-data = false
 
