@@ -105,3 +105,43 @@ def test_admin_config_to_yaml():
     r = client.get("/admin/config.yaml")
     assert r.status_code == 200
     assert "embedder" in r.text
+
+
+def test_docs_list_and_detail():
+    """文档列表与分块详情路由。"""
+    app = _client()
+    client = TestClient(app)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write("# RAG\n检索增强生成。\n\n## 架构\n基于 LlamaIndex。")
+        path = f.name
+    client.post("/ingest", json={"source": path, "tenant_id": "t1"})
+
+    r = client.get("/docs")
+    assert r.status_code == 200
+    docs = r.json()["docs"]
+    assert len(docs) >= 1
+    doc_id = docs[0]["doc_id"]
+    assert docs[0]["chunk_count"] > 0
+
+    r = client.get(f"/docs/{doc_id}")
+    assert r.status_code == 200
+    detail = r.json()
+    assert detail["doc_id"] == doc_id
+    assert len(detail["chunks"]) == docs[0]["chunk_count"]
+    assert "content" in detail["chunks"][0]
+
+    r = client.get("/docs/nonexistent")
+    assert r.status_code == 404
+
+
+def test_admin_eval():
+    """/admin/eval 跑 mini benchmark。"""
+    app = _client()
+    client = TestClient(app)
+    r = client.post("/admin/eval?benchmark=mini&top_k=10")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["num_samples"] == 5
+    assert "recall_at_5" in d
+    assert "ndcg_at_10" in d
+    assert len(d["per_sample"]) == 5
