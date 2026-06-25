@@ -67,6 +67,7 @@ packages = [
   "standard_rag.evaluate",
   "standard_rag.evaluate.benchmarks",
   "standard_rag.agents",
+  "standard_rag.agents.tools",
   "standard_rag.server",
 ]
 include-package-data = false
