@@ -209,6 +209,22 @@ def create_app(settings: Settings | None = None, client: RAGClient | None = None
         report = runner.run()
         return report.to_dict()
 
+    @app.get("/metrics")
+    def metrics():
+        """监控指标快照（duplicate_rate / invalid_rate / noise_rate / P95 / cache_hit）。"""
+        return rag.metrics.snapshot()
+
+    @app.get("/query_logs")
+    def query_logs(limit: int = 100):
+        """查询审计日志（最近 limit 条）。"""
+        logs = rag.metrics.query_logs(limit=limit)
+        return {"logs": [log.as_dict() for log in logs]}
+
+    @app.get("/admin/traces")
+    def traces():
+        """最近的 trace spans。"""
+        return {"spans": rag.tracer.to_dict()}
+
     @app.get("/", response_class=HTMLResponse)
     def index():
         return _INDEX_HTML
@@ -648,14 +664,20 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <div class="actions"><button class="btn ghost" onclick="toast('监控指标暂未接入，当前为静态样例','warn')">导出报告</button></div>
     </header>
     <div class="kpi-row">
-      <div class="kpi"><div class="kpi-label">duplicate_rate</div><div class="kpi-value good">—</div><div class="kpi-foot">阈值 &lt; 5%</div></div>
-      <div class="kpi"><div class="kpi-label">invalid_rate</div><div class="kpi-value good">—</div><div class="kpi-foot">阈值 &lt; 2%</div></div>
-      <div class="kpi"><div class="kpi-label">retrieval_noise_rate</div><div class="kpi-value">—</div><div class="kpi-foot">阈值 &lt; 15%</div></div>
-      <div class="kpi"><div class="kpi-label">P95 retrieve</div><div class="kpi-value">—</div><div class="kpi-foot">目标 &lt; 200ms</div></div>
+      <div class="kpi"><div class="kpi-label">duplicate_rate</div><div class="kpi-value good" id="kpi-dup">—</div><div class="kpi-foot">阈值 &lt; 5%</div></div>
+      <div class="kpi"><div class="kpi-label">invalid_rate</div><div class="kpi-value good" id="kpi-inv">—</div><div class="kpi-foot">阈值 &lt; 2%</div></div>
+      <div class="kpi"><div class="kpi-label">retrieval_noise_rate</div><div class="kpi-value" id="kpi-noise">—</div><div class="kpi-foot">阈值 &lt; 15%</div></div>
+      <div class="kpi"><div class="kpi-label">P95 retrieve</div><div class="kpi-value" id="kpi-p95">—</div><div class="kpi-foot">目标 &lt; 200ms</div></div>
+      <div class="kpi"><div class="kpi-label">cache_hit_rate</div><div class="kpi-value" id="kpi-cache">—</div><div class="kpi-foot">越高越好</div></div>
+      <div class="kpi"><div class="kpi-label">query_total</div><div class="kpi-value" id="kpi-qtotal">—</div><div class="kpi-foot">累计查询</div></div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>说明</h3></div>
-      <div class="muted small">监控指标采集（duplicate_rate / invalid_rate / noise_rate / 延迟分位 / 告警）暂未接入，当前页面为占位。计划在 v0.3 通过 Prometheus 指标 + 评估流水线落库实现。</div>
+      <div class="card-head"><h3>指标明细</h3><button class="btn ghost" onclick="loadMetrics()">刷新</button></div>
+      <pre class="mono small" id="metrics-pre" style="max-height:240px;overflow:auto;background:#f7f9fc;padding:12px;border-radius:6px;">点击「刷新」加载 /metrics</pre>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>最近查询审计</h3><button class="btn ghost" onclick="loadLogs()">刷新</button></div>
+      <div class="muted small" id="logs-area">点击「刷新」加载最近 50 条 QueryLog</div>
     </div>
   </section>
 </main>
@@ -727,6 +749,7 @@ function route(){
   if (hash === 'config') loadConfig();
   if (hash === 'ingest') refreshDocs();
   if (hash === 'evaluate') {}
+  if (hash === 'monitor') loadMetrics();
 }
 items.forEach(a => a.addEventListener('click', () => setTimeout(route, 0)));
 window.addEventListener('hashchange', route);
@@ -1073,6 +1096,41 @@ async function runEval(benchmark){
       <td>${esc((s.hit_doc_ids||[]).join(', '))}</td>
     </tr>`).join('');
   toast(`评估完成：Recall@10=${d.recall_at_10}`);
+}
+
+// ===== 监控 =====
+async function loadMetrics(){
+  try {
+    const r = await fetch(API + '/metrics');
+    const m = await r.json();
+    const fmt = v => (v === undefined || v === null) ? '—' : (typeof v === 'number' ? (v >= 1 ? v.toFixed(0) : (v*100).toFixed(1) + '%') : v);
+    const setK = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    setK('kpi-dup', m.duplicate_rate !== undefined ? (m.duplicate_rate*100).toFixed(2)+'%' : '—');
+    setK('kpi-inv', m.invalid_rate !== undefined ? (m.invalid_rate*100).toFixed(2)+'%' : '—');
+    setK('kpi-noise', m.retrieval_noise_rate !== undefined ? (m.retrieval_noise_rate*100).toFixed(2)+'%' : '—');
+    setK('kpi-p95', m.retrieve_p95_ms !== undefined ? m.retrieve_p95_ms.toFixed(0)+'ms' : '—');
+    setK('kpi-cache', m.cache_hit_rate !== undefined ? (m.cache_hit_rate*100).toFixed(1)+'%' : '—');
+    setK('kpi-qtotal', m.query_total !== undefined ? m.query_total : '—');
+    const pre = $('metrics-pre');
+    if (pre) pre.textContent = JSON.stringify(m, null, 2);
+    loadLogs();
+  } catch (e) { toast('加载监控失败: ' + e.message, 'warn'); }
+}
+async function loadLogs(){
+  try {
+    const r = await fetch(API + '/query_logs?limit=20');
+    const data = await r.json();
+    const logs = data.logs || [];
+    const area = $('logs-area');
+    if (!area) return;
+    if (!logs.length) { area.textContent = '暂无查询日志'; return; }
+    area.innerHTML = '<table class="table"><thead><tr><th>时间</th><th>租户</th><th>mode</th><th>query</th><th>延迟</th><th>命中</th><th>cache</th></tr></thead><tbody>'
+      + logs.slice().reverse().map(l => {
+        const ts = new Date(l.created_at*1000).toLocaleTimeString();
+        const q = (l.query||'').slice(0,40);
+        return `<tr><td class="mono">${ts}</td><td>${l.tenant_id}</td><td>${l.mode}</td><td>${q}</td><td class="mono">${l.latency_ms.toFixed(0)}ms</td><td>${l.retrieved_chunk_ids.length}</td><td>${l.cache_hit?'✓':''}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  } catch (e) { toast('加载日志失败: ' + e.message, 'warn'); }
 }
 
 // 初始化

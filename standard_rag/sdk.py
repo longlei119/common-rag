@@ -16,6 +16,8 @@ from standard_rag.factory import (
 from standard_rag.generation.answerer import Answerer
 from standard_rag.ingest.incremental import IncrementalManager
 from standard_rag.ingest.pipeline import IngestPipeline, IngestResult
+from standard_rag.observability.metrics import MetricsCollector
+from standard_rag.observability.tracing import Tracer, get_tracer
 from standard_rag.retrieval.hybrid import HybridRetriever
 
 
@@ -40,6 +42,8 @@ class RAGClient:
             self.settings, self.embedder, self.vector_store, self.keyword_store,
         )
         self.incremental = IncrementalManager()
+        self.metrics: MetricsCollector = MetricsCollector()
+        self.tracer: Tracer = get_tracer()
         self.ingest_pipeline: IngestPipeline = IngestPipeline(
             embedder=self.embedder,
             vector_store=self.vector_store,
@@ -76,9 +80,11 @@ class RAGClient:
         meta: dict | None = None,
     ) -> IngestResult:
         tenant = tenant_id or self.settings.tenant.default
-        return self.ingest_pipeline.ingest_source(
+        res = self.ingest_pipeline.ingest_source(
             source, tenant_id=tenant, access_groups=access_groups, meta=meta,
         )
+        self.metrics.record_ingest(res)
+        return res
 
     def retrieve(
         self,
@@ -97,7 +103,17 @@ class RAGClient:
             user_groups=user_groups or [],
             filters=filters or {},
         )
-        return self.retriever.retrieve(q)
+        import time as _t
+        t0 = _t.perf_counter()
+        results = self.retriever.retrieve(q)
+        latency_ms = (_t.perf_counter() - t0) * 1000.0
+        self.metrics.record_query(
+            query=query, latency_ms=latency_ms, retrieved_count=len(results),
+            tenant_id=q.tenant_id, user_groups=q.user_groups, mode="advanced",
+            retrieved_chunk_ids=[r.chunk.chunk_id for r in results if r.chunk],
+            scores=[r.score for r in results],
+        )
+        return results
 
     def answer(
         self,
@@ -124,6 +140,13 @@ class RAGClient:
             mode=mode,
         )
         result = self.agentic.run(q)
+        self.metrics.record_query(
+            query=query, latency_ms=0.0, retrieved_count=len(result.results),
+            tenant_id=q.tenant_id, user_groups=q.user_groups, mode=mode,
+            steps=len(result.trace),
+            retrieved_chunk_ids=[r.chunk.chunk_id for r in result.results if r.chunk],
+            recall_metrics={"confidence": result.confidence},
+        )
         if return_trace:
             return result.answer, result
         return result.answer
