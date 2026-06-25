@@ -2,6 +2,7 @@
 
 路由：
   GET    /health
+  POST   /upload                     (multipart 文件上传，返回 source 路径)
   POST   /ingest
   POST   /retrieve
   POST   /answer
@@ -17,10 +18,11 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
@@ -69,6 +71,24 @@ def create_app(settings: Settings | None = None, client: RAGClient | None = None
     @app.get("/health")
     def health():
         return {"status": "ok", "version": "0.1.0"}
+
+    @app.post("/upload")
+    async def upload(file: UploadFile = File(...)):
+        """接收网页上传的文件，保存到 upload_dir，返回 source 路径供 /ingest 使用。"""
+        upload_dir = Path(rag.settings.ingest.upload_dir)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        # 防路径穿越：只用文件名
+        safe_name = Path(file.filename).name
+        if not safe_name:
+            raise HTTPException(status_code=400, detail="文件名非法")
+        dest = upload_dir / safe_name
+        with dest.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        return {
+            "source": str(dest.resolve()),
+            "filename": safe_name,
+            "size": dest.stat().st_size,
+        }
 
     @app.post("/ingest")
     def ingest(req: IngestRequest):
@@ -816,16 +836,47 @@ dropzone.addEventListener('dragleave', () => { dropzone.style.borderColor = ''; 
 dropzone.addEventListener('drop', e => {
   e.preventDefault();
   dropzone.style.borderColor = '';
-  if (e.dataTransfer.files.length) ingestFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length) ingestFiles(e.dataTransfer.files);
 });
 fileInput.addEventListener('change', () => {
-  if (fileInput.files.length) ingestFile(fileInput.files[0]);
+  if (fileInput.files.length) ingestFiles(fileInput.files);
+  fileInput.value = '';
 });
-async function ingestFile(file){
-  // 服务端 /ingest 接受 source（路径），浏览器无法直接传文件。
-  // 这里回退到提示用户填写路径，或读取本地路径（浏览器只读文件名）。
-  $('ingest-source').value = file.name;
-  toast('浏览器无法直接上传文件到 /ingest（需服务端文件路径）。请填写本地文件路径后点入库，或用 CLI 灌库。', 'warn');
+async function uploadOne(file){
+  const fd = new FormData();
+  fd.append('file', file);
+  const r = await fetch(API + '/upload', { method: 'POST', body: fd });
+  if (!r.ok) throw new Error('上传失败: ' + await r.text());
+  return await r.json();
+}
+async function ingestFiles(fileList){
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  const tenant = $('ingest-tenant').value.trim() || 'default';
+  const groups = $('ingest-groups').value.trim().split(',').map(s=>s.trim()).filter(Boolean);
+  const kb = $('ingest-kb').value.trim();
+  const meta = kb ? { kb_id: kb } : null;
+  toast(`正在上传 ${files.length} 个文件...`);
+  let ok = 0, fail = 0;
+  for (const file of files){
+    try {
+      const up = await uploadOne(file);
+      const r = await fetch(API + '/ingest', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ source: up.source, tenant_id: tenant, access_groups: groups, meta }) });
+      if (r.ok) {
+        const d = await r.json();
+        ok++;
+        toast(`${file.name} → ${d.doc_id} · ${d.chunk_count} chunks`);
+      } else {
+        fail++;
+        toast(`${file.name} 入库失败: ${await r.text()}`, 'bad');
+      }
+    } catch(e) {
+      fail++;
+      toast(`${file.name} 上传失败: ${e.message}`, 'bad');
+    }
+  }
+  toast(`完成：成功 ${ok} / 失败 ${fail}`, fail ? 'warn' : '');
+  refreshDocs();
 }
 async function ingestSource(){
   const source = $('ingest-source').value.trim();

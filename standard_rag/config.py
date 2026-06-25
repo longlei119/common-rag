@@ -69,6 +69,7 @@ class RetrievalConfig(BaseModel):
 class IngestConfig(BaseModel):
     chunk_size: int = 512
     chunk_overlap: int = 64
+    upload_dir: str = "uploads"        # 网页上传文件的暂存目录
 
 
 class AgentConfig(BaseModel):

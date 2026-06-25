@@ -145,3 +145,31 @@ def test_admin_eval():
     assert "recall_at_5" in d
     assert "ndcg_at_10" in d
     assert len(d["per_sample"]) == 5
+
+
+def test_upload_and_ingest(tmp_path):
+    """/upload 接收文件后 /ingest 能灌库。"""
+    s = Settings()
+    s.embedder.provider = "hashing"
+    s.embedder.dim = 64
+    s.llm.provider = "stub"
+    s.ingest.upload_dir = str(tmp_path / "uploads")
+    app = create_app(settings=s)
+    client = TestClient(app)
+
+    content = "# 测试\n上传文件后入库。"
+    r = client.post(
+        "/upload",
+        files={"file": ("upload_test.md", content.encode("utf-8"), "text/markdown")},
+    )
+    assert r.status_code == 200
+    up = r.json()
+    assert up["filename"] == "upload_test.md"
+    assert up["size"] > 0
+    assert up["source"].endswith("upload_test.md")
+
+    r = client.post("/ingest", json={"source": up["source"], "tenant_id": "t1"})
+    assert r.status_code == 200
+    ing = r.json()
+    assert ing["chunk_count"] > 0
+    assert ing["tenant_id"] == "t1"
