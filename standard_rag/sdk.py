@@ -1,0 +1,112 @@
+"""RAGClient：高层 SDK API。"""
+
+from __future__ import annotations
+
+from standard_rag.config import Settings
+from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, VectorStore
+from standard_rag.core.types import Query, RetrievalResult
+from standard_rag.factory import (
+    build_embedder,
+    build_keyword_store,
+    build_llm,
+    build_retriever,
+    build_vector_store,
+)
+from standard_rag.generation.answerer import Answerer
+from standard_rag.ingest.pipeline import IngestPipeline, IngestResult
+from standard_rag.retrieval.hybrid import HybridRetriever
+
+
+class RAGClient:
+    """一行 API 调用 RAG 全流程。
+
+    ```python
+    rag = RAGClient.from_config_file("config.yaml")
+    rag.ingest("doc.md", tenant_id="t1")
+    results = rag.retrieve("问题", tenant_id="t1")
+    answer = rag.answer("问题", tenant_id="t1")
+    ```
+    """
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or Settings()
+        self.embedder: Embedder = build_embedder(self.settings)
+        self.vector_store: VectorStore = build_vector_store(self.settings)
+        self.keyword_store: KeywordStore = build_keyword_store(self.settings)
+        self.llm: LLM | None = build_llm(self.settings)
+        self.retriever: HybridRetriever = build_retriever(
+            self.settings, self.embedder, self.vector_store, self.keyword_store,
+        )
+        self.ingest_pipeline: IngestPipeline = IngestPipeline(
+            embedder=self.embedder,
+            vector_store=self.vector_store,
+            keyword_store=self.keyword_store,
+            chunk_size=self.settings.ingest.chunk_size,
+            chunk_overlap=self.settings.ingest.chunk_overlap,
+        )
+        self.answerer: Answerer | None = (
+            Answerer(llm=self.llm) if self.llm is not None else None
+        )
+
+    @classmethod
+    def from_config_file(cls, path: str) -> "RAGClient":
+        return cls(Settings.from_yaml_file(path))
+
+    @classmethod
+    def from_yaml(cls, yaml_str: str) -> "RAGClient":
+        return cls(Settings.from_yaml(yaml_str))
+
+    def ingest(
+        self,
+        source: str,
+        tenant_id: str | None = None,
+        access_groups: list[str] | None = None,
+        meta: dict | None = None,
+    ) -> IngestResult:
+        tenant = tenant_id or self.settings.tenant.default
+        return self.ingest_pipeline.ingest_source(
+            source, tenant_id=tenant, access_groups=access_groups, meta=meta,
+        )
+
+    def retrieve(
+        self,
+        query: str,
+        tenant_id: str | None = None,
+        top_k: int | None = None,
+        kb_ids: list[str] | None = None,
+        user_groups: list[str] | None = None,
+        filters: dict | None = None,
+    ) -> list[RetrievalResult]:
+        q = Query(
+            query=query,
+            tenant_id=tenant_id or self.settings.tenant.default,
+            top_k=top_k or self.settings.retrieval.top_k,
+            kb_ids=kb_ids or [],
+            user_groups=user_groups or [],
+            filters=filters or {},
+        )
+        return self.retriever.retrieve(q)
+
+    def answer(
+        self,
+        query: str,
+        tenant_id: str | None = None,
+        top_k: int | None = None,
+        kb_ids: list[str] | None = None,
+        user_groups: list[str] | None = None,
+    ) -> str:
+        if self.answerer is None:
+            raise RuntimeError("LLM 未配置，无法生成答案；请在 config.llm.provider 设置")
+        results = self.retrieve(
+            query, tenant_id=tenant_id, top_k=top_k,
+            kb_ids=kb_ids, user_groups=user_groups,
+        )
+        q = Query(
+            query=query,
+            tenant_id=tenant_id or self.settings.tenant.default,
+            top_k=top_k or self.settings.retrieval.top_k,
+        )
+        return self.answerer.answer(q, results)
+
+    def delete_doc(self, doc_id: str) -> int:
+        return self.ingest_pipeline.delete_doc(doc_id)

@@ -1,0 +1,139 @@
+"""配置层：pydantic-settings 驱动，支持 YAML / ENV / 显式构造。
+
+ENV 前缀：STDRAG_，双下划分隔嵌套，如 STDRAG_EMBEDDER__PROVIDER=openai
+"""
+
+from __future__ import annotations
+
+import io
+from typing import Any, Optional
+
+import yaml
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class TenantConfig(BaseModel):
+    default: str = "default"
+
+
+class EmbedderConfig(BaseModel):
+    provider: str = "hashing"           # hashing | bge_m3 | openai | cohere | jina
+    model: str | None = None
+    dim: int = 128                       # 仅 hashing 用
+    device: str = "cpu"                  # cpu | cuda
+    base_url: str | None = None
+    api_key: SecretStr | None = None
+
+
+class VectorStoreConfig(BaseModel):
+    provider: str = "inmemory"           # inmemory | chroma | milvus
+    uri: str | None = None
+    collection_prefix: str = "stdrag_"
+
+
+class KeywordStoreConfig(BaseModel):
+    provider: str = "bm25"               # bm25 | elasticsearch
+    k1: float = 1.5
+    b: float = 0.75
+
+
+class RerankerConfig(BaseModel):
+    provider: str | None = None          # None=不启用 | bge_reranker_v2_m3 | cohere
+    top_k: int = 20
+
+
+class LLMConfig(BaseModel):
+    provider: str | None = None          # None=不启用 | openai_compat | vllm | ollama | stub
+    model: str | None = None
+    base_url: str | None = None
+    api_key: SecretStr | None = None
+
+
+class RetrievalConfig(BaseModel):
+    top_k: int = 10
+    rrf_k: int = 60
+    mmr_lambda: float = 0.5
+    use_mmr: bool = True
+    candidate_multiplier: int = 4
+
+    @field_validator("mmr_lambda")
+    @classmethod
+    def _check_lambda(cls, v: float) -> float:
+        if not 0.0 <= v <= 1.0:
+            raise ValueError("mmr_lambda must be in [0, 1]")
+        return v
+
+
+class IngestConfig(BaseModel):
+    chunk_size: int = 512
+    chunk_overlap: int = 64
+
+
+class AgentConfig(BaseModel):
+    enabled: bool = False
+    max_steps: int = 5
+    conf_thresh: float = 0.8
+
+
+class Settings(BaseSettings):
+    """顶层配置。嵌套字段用 ENV `STDRAG_<SECTION>__<FIELD>` 覆盖。"""
+
+    model_config = SettingsConfigDict(
+        env_prefix="STDRAG_",
+        env_nested_delimiter="__",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    tenant: TenantConfig = Field(default_factory=TenantConfig)
+    embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
+    vector_store: VectorStoreConfig = Field(default_factory=VectorStoreConfig)
+    keyword_store: KeywordStoreConfig = Field(default_factory=KeywordStoreConfig)
+    reranker: RerankerConfig = Field(default_factory=RerankerConfig)
+    llm: LLMConfig = Field(default_factory=LLMConfig)
+    retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
+    ingest: IngestConfig = Field(default_factory=IngestConfig)
+    agent: AgentConfig = Field(default_factory=AgentConfig)
+
+    # ---- 扁平别名（便于 ENV / 构造）----
+    @property
+    def top_k(self) -> int:
+        return self.retrieval.top_k
+
+    @property
+    def rrf_k(self) -> int:
+        return self.retrieval.rrf_k
+
+    @property
+    def mmr_lambda(self) -> float:
+        return self.retrieval.mmr_lambda
+
+    @property
+    def use_mmr(self) -> bool:
+        return self.retrieval.use_mmr
+
+    # 允许 Settings(mmr_lambda=...) 透传到嵌套
+    def __init__(self, **data: Any) -> None:
+        # 把扁平 key 透传到 retrieval
+        flat_to_retrieval = {"top_k", "rrf_k", "mmr_lambda", "use_mmr", "candidate_multiplier"}
+        retrieval = dict(data.get("retrieval") or {})
+        for k in list(data):
+            if k in flat_to_retrieval:
+                retrieval[k] = data.pop(k)
+        if retrieval:
+            data["retrieval"] = retrieval
+        super().__init__(**data)
+
+    @classmethod
+    def from_yaml(cls, yaml_str: str) -> "Settings":
+        raw = yaml.safe_load(io.StringIO(yaml_str)) or {}
+        return cls(**raw)
+
+    @classmethod
+    def from_yaml_file(cls, path: str) -> "Settings":
+        with open(path, "r", encoding="utf-8") as f:
+            return cls.from_yaml(f.read())
+
+    def to_yaml(self) -> str:
+        return yaml.safe_dump(self.model_dump(mode="json"), allow_unicode=True, sort_keys=False)
