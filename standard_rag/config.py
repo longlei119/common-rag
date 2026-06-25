@@ -28,7 +28,8 @@ class EmbedderConfig(BaseModel):
 
 class VectorStoreConfig(BaseModel):
     provider: str = "inmemory"           # inmemory | chroma | milvus
-    uri: str | None = None
+    uri: str | None = None               # chroma: 持久化路径；milvus: host:port
+    token: SecretStr | None = None       # milvus: Zilliz Cloud token
     collection_prefix: str = "stdrag_"
 
 

@@ -25,7 +25,14 @@ def build_vector_store(s: Settings) -> VectorStore:
             collection_name=f"{s.vector_store.collection_prefix}default",
             persist_path=s.vector_store.uri or None,
         )
-    # milvus 待实现
+    if p == "milvus":
+        from standard_rag.stores.vector.milvus import MilvusVectorStore
+        return MilvusVectorStore(
+            uri=s.vector_store.uri or "localhost:19530",
+            token=s.vector_store.token.get_secret_value() if s.vector_store.token else None,
+            collection_name=f"{s.vector_store.collection_prefix}default",
+            dim=s.embedder.dim,
+        )
     return InMemoryVectorStore()
 
 
