@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from standard_rag.config import Settings
-from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, VectorStore
+from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, Reranker, VectorStore
 from standard_rag.embedders.registry import build_embedder as _build_embedder
 from standard_rag.llm.stub import StubLLM
 from standard_rag.retrieval.hybrid import HybridRetriever
@@ -50,6 +50,24 @@ def build_llm(s: Settings) -> LLM | None:
     return StubLLM()
 
 
+def build_reranker_from_config(s: Settings) -> Reranker | None:
+    """按 settings.reranker.provider 构造 reranker。None 或构造失败返回 None。"""
+    p = s.reranker.provider
+    if not p:
+        return None
+    kwargs: dict = {"top_k": s.reranker.top_k}
+    if s.reranker.model:
+        kwargs["model"] = s.reranker.model
+    if s.reranker.api_key:
+        kwargs["api_key"] = s.reranker.api_key.get_secret_value()
+    try:
+        from standard_rag.retrieval.reranker import build_reranker
+        return build_reranker(p, **kwargs)
+    except (ImportError, ValueError):
+        # 依赖未安装或缺 api_key 时降级为不启用
+        return None
+
+
 def build_retriever(s: Settings, embedder: Embedder,
                     vector_store: VectorStore, keyword_store: KeywordStore) -> HybridRetriever:
     return HybridRetriever(
@@ -60,4 +78,5 @@ def build_retriever(s: Settings, embedder: Embedder,
         mmr_lambda=s.retrieval.mmr_lambda,
         candidate_multiplier=s.retrieval.candidate_multiplier,
         use_mmr=s.retrieval.use_mmr,
+        reranker=build_reranker_from_config(s),
     )

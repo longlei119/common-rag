@@ -40,8 +40,10 @@ class KeywordStoreConfig(BaseModel):
 
 
 class RerankerConfig(BaseModel):
-    provider: str | None = None          # None=不启用 | bge_reranker_v2_m3 | cohere
+    provider: str | None = None          # None=不启用 | bge_reranker_v2_m3 | cohere | token_overlap
+    model: str | None = None
     top_k: int = 20
+    api_key: SecretStr | None = None     # cohere reranker 用
 
 
 class LLMConfig(BaseModel):
