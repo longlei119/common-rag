@@ -1,0 +1,94 @@
+"""FastAPI 服务测试（用 TestClient，无需起进程）。"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("fastapi.testclient")
+
+from fastapi.testclient import TestClient
+
+from standard_rag.config import Settings
+from standard_rag.server.app import create_app
+
+
+def _client():
+    s = Settings()
+    s.embedder.provider = "hashing"
+    s.embedder.dim = 64
+    s.llm.provider = "stub"
+    return create_app(settings=s)
+
+
+def test_health():
+    client = TestClient(_client())
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+
+
+def test_ingest_and_retrieve():
+    app = _client()
+    client = TestClient(app)
+    # 灌库
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write("# RAG\nRAG 是检索增强生成。")
+        path = f.name
+    r = client.post("/ingest", json={
+        "source": path, "tenant_id": "t1", "access_groups": ["g1"],
+        "meta": {"kb_id": "kb_1"},
+    })
+    assert r.status_code == 200
+    assert r.json()["chunk_count"] > 0
+
+    r = client.post("/retrieve", json={
+        "query": "什么是 RAG", "tenant_id": "t1", "top_k": 5,
+    })
+    assert r.status_code == 200
+    data = r.json()
+    assert len(data["results"]) > 0
+    assert "RAG" in data["results"][0]["content"]
+
+
+def test_answer():
+    app = _client()
+    client = TestClient(app)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write("# 概述\nRAG 检索增强生成是结合检索与生成的范式。")
+        path = f.name
+    client.post("/ingest", json={"source": path, "tenant_id": "t1"})
+    r = client.post("/answer", json={
+        "query": "什么是 RAG?", "tenant_id": "t1", "mode": "auto",
+    })
+    assert r.status_code == 200
+    data = r.json()
+    assert "answer" in data
+    assert len(data["answer"]) > 0
+    assert data["mode"] in {"advanced", "agentic"}
+
+
+def test_admin_config_get_and_update():
+    app = _client()
+    client = TestClient(app)
+    r = client.get("/admin/config")
+    assert r.status_code == 200
+    cfg = r.json()
+    assert "embedder" in cfg
+    # 更新 embedder provider
+    r = client.patch("/admin/config", json={
+        "embedder": {"provider": "hashing", "dim": 128},
+    })
+    assert r.status_code == 200
+    assert r.json()["embedder"]["dim"] == 128
+
+
+def test_admin_config_to_yaml():
+    app = _client()
+    client = TestClient(app)
+    r = client.get("/admin/config.yaml")
+    assert r.status_code == 200
+    assert "embedder" in r.text
