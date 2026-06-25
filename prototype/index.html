@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>standard-rag · 原型</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand">
+    <div class="logo">SR</div>
+    <div class="brand-text">
+      <div class="brand-title">standard-rag</div>
+      <div class="brand-sub">可复用 RAG 内核 · v0.1 原型</div>
+    </div>
+  </div>
+  <nav class="menu">
+    <a class="menu-item active" data-page="dashboard" href="#dashboard">
+      <span class="mi">◎</span>总览
+    </a>
+    <a class="menu-item" data-page="config" href="#config">
+      <span class="mi">⚙</span>配置管理
+    </a>
+    <a class="menu-item" data-page="ingest" href="#ingest">
+      <span class="mi">⬆</span>文档入库
+    </a>
+    <a class="menu-item" data-page="retrieve" href="#retrieve">
+      <span class="mi">⌕</span>检索调试
+    </a>
+    <a class="menu-item" data-page="evaluate" href="#evaluate">
+      <span class="mi">✓</span>评估中心
+    </a>
+    <a class="menu-item" data-page="monitor" href="#monitor">
+      <span class="mi">▮</span>监控
+    </a>
+  </nav>
+  <div class="side-foot">
+    <div class="tenant-box">
+      <div class="label">当前租户</div>
+      <div class="value">tenant_a</div>
+    </div>
+    <div class="mode-box">
+      <div class="label">RAG 模式</div>
+      <div class="value">auto (Adaptive)</div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <!-- 总览 -->
+  <section class="page active" id="page-dashboard">
+    <header class="page-head">
+      <h1>总览</h1>
+      <div class="actions">
+        <button class="btn ghost">查看文档</button>
+        <button class="btn primary">快速开始</button>
+      </div>
+    </header>
+    <div class="kpi-row">
+      <div class="kpi"><div class="kpi-label">知识库</div><div class="kpi-value">3</div><div class="kpi-foot">kb_finance · kb_law · kb_eng</div></div>
+      <div class="kpi"><div class="kpi-label">文档总数</div><div class="kpi-value">12,486</div><div class="kpi-foot">本周 +328</div></div>
+      <div class="kpi"><div class="kpi-label">Chunk 数</div><div class="kpi-value">86,210</div><div class="kpi-foot">平均 512 token</div></div>
+      <div class="kpi"><div class="kpi-label">P95 检索延迟</div><div class="kpi-value good">182 ms</div><div class="kpi-foot">目标 < 200ms</div></div>
+      <div class="kpi"><div class="kpi-label">Cache 命中</div><div class="kpi-value">63%</div><div class="kpi-foot">7 天</div></div>
+      <div class="kpi"><div class="kpi-label">噪声率</div><div class="kpi-value warn">12.4%</div><div class="kpi-foot">阈值 15%</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>最近入库</h3><a class="link" href="#ingest">查看全部 →</a></div>
+        <table class="table">
+          <thead><tr><th>文档</th><th>类型</th><th>状态</th><th>Chunks</th><th>时间</th></tr></thead>
+          <tbody>
+            <tr><td>2024年报.pdf</td><td>PDF</td><td><span class="tag ok">完成</span></td><td>342</td><td>2 分钟前</td></tr>
+            <tr><td>合同模板.docx</td><td>Word</td><td><span class="tag ok">完成</span></td><td>58</td><td>14 分钟前</td></tr>
+            <tr><td>core/service.py</td><td>Code</td><td><span class="tag run">切分中</span></td><td>—</td><td>刚刚</td></tr>
+            <tr><td>财报数据.xlsx</td><td>Excel</td><td><span class="tag warn">OCR 降级</span></td><td>120</td><td>1 小时前</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>最近查询</h3><a class="link" href="#retrieve">检索调试 →</a></div>
+        <ul class="recent-q">
+          <li><div class="q-text">比亚迪 2024 年电池供应商 Top 3</div><div class="q-meta">agentic · 4 步 · 1.8s · 置信 0.92</div></li>
+          <li><div class="q-text">合同第 12 条违约责任</div><div class="q-meta">advanced · 1 轮 · 180ms</div></li>
+          <li><div class="q-text">UserService.login 抛什么异常</div><div class="q-meta">advanced · 1 轮 · 142ms</div></li>
+          <li><div class="q-text">对比 A 与 B 三年营收变化</div><div class="q-meta">agentic · 5 步 · 3.2s · 置信 0.86</div></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 配置管理 -->
+  <section class="page" id="page-config">
+    <header class="page-head">
+      <h1>配置管理</h1>
+      <div class="actions">
+        <button class="btn ghost">导出 YAML</button>
+        <button class="btn primary">保存配置</button>
+      </div>
+    </header>
+    <div class="card">
+      <div class="card-head"><h3>Embedding 模型</h3><span class="hint">默认本地推理，可一键切换外网</span></div>
+      <div class="form-row">
+        <label>Provider</label>
+        <select id="emb-provider">
+          <optgroup label="本地（默认）">
+            <option value="local.bge_m3" selected>BGE-M3（中英混合 + 原生 sparse）</option>
+            <option value="local.st">Sentence-Transformers</option>
+          </optgroup>
+          <optgroup label="外网 API">
+            <option value="remote.openai">OpenAI text-embedding-3</option>
+            <option value="remote.cohere">Cohere embed-v3</option>
+            <option value="remote.jina">Jina embeddings-v3</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>模型</label>
+        <input value="BAAI/bge-m3" />
+        <label class="check"><input type="checkbox" checked /> 混合检索（dense + sparse）</label>
+      </div>
+      <div class="form-row">
+        <label>设备</label>
+        <select><option selected>cuda</option><option>cpu</option></select>
+        <label>API Key</label>
+        <input type="password" placeholder="外网 provider 时启用" disabled />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>向量库</h3></div>
+      <div class="form-row">
+        <label>Provider</label>
+        <select><option>Chroma（小规模起步）</option><option selected>Milvus（生产）</option><option>Qdrant</option></select>
+      </div>
+      <div class="form-row">
+        <label>URI</label><input value="http://127.0.0.1:19530" />
+        <label>Collection 前缀</label><input value="stdrag_" />
+      </div>
+      <div class="form-row">
+        <label>索引类型</label>
+        <select><option selected>HNSW</option><option>IVF-PQ</option><option>FLAT</option></select>
+        <label>efSearch</label><input value="64" />
+        <label>M</label><input value="16" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>关键词检索</h3></div>
+      <div class="form-row">
+        <label>Provider</label>
+        <select><option selected>BM25（内存）</option><option>Elasticsearch</option></select>
+        <label>k1</label><input value="1.5" />
+        <label>b</label><input value="0.75" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Reranker</h3></div>
+      <div class="form-row">
+        <label>Provider</label>
+        <select><option selected>bge-reranker-v2-m3（本地）</option><option>Cohere rerank</option><option>Jina rerank</option></select>
+        <label>Top-K 重排</label><input value="20" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>LLM</h3></div>
+      <div class="form-row">
+        <label>Provider</label>
+        <select><option selected>OpenAI 兼容</option><option>vLLM（本地）</option><option>Ollama（本地）</option></select>
+        <label>模型</label><input value="qwen2.5-32b-instruct" />
+      </div>
+      <div class="form-row">
+        <label>Base URL</label><input value="http://127.0.0.1:8000/v1" />
+        <label>API Key</label><input type="password" value="sk-***" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>RAG 模式与 Agent</h3></div>
+      <div class="form-row">
+        <label>默认模式</label>
+        <select><option selected>auto（Adaptive 路由）</option><option>advanced</option><option>agentic</option></select>
+        <label>Agentic 最大步数</label><input value="5" />
+        <label>置信阈值</label><input value="0.8" />
+      </div>
+      <div class="form-row">
+        <label>Agentic 工具</label>
+        <label class="check"><input type="checkbox" checked /> retrieve</label>
+        <label class="check"><input type="checkbox" checked /> sub_query</label>
+        <label class="check"><input type="checkbox" /> web_search（v2）</label>
+        <label class="check"><input type="checkbox" /> sql（v2）</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>切分策略</h3></div>
+      <div class="form-row">
+        <label>默认 chunk_size</label><input value="512" />
+        <label>overlap</label><input value="64" />
+        <label>长文档策略</label>
+        <select><option selected>父子分块</option><option>层级检索</option><option>仅递归</option></select>
+      </div>
+      <div class="form-row">
+        <label>文档类型路由</label>
+        <span class="hint">见下表（自动识别 → 自动选切分器）</span>
+      </div>
+      <table class="table small">
+        <thead><tr><th>文档类型</th><th>切分策略</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>Markdown / HTML</td><td>结构感知（标题树）</td><td>按 H1/H2/H3 切，保留层级 path</td></tr>
+          <tr><td>PDF 文本型</td><td>段落递归 + 表格整块</td><td>表格不切</td></tr>
+          <tr><td>PDF 扫描型</td><td>同上 + OCR</td><td>含 OCR 置信度过滤</td></tr>
+          <tr><td>Word</td><td>结构感知 + 递归</td><td>标题样式优先</td></tr>
+          <tr><td>Excel</td><td>行块（带表头）</td><td>每块含 sheet+表头</td></tr>
+          <tr><td>PPT</td><td>按 slide</td><td>含 speaker notes</td></tr>
+          <tr><td>代码 / Notebook</td><td>AST 切分</td><td>函数/类粒度，保留 import 与签名</td></tr>
+          <tr><td>长文档（>10w 字）</td><td>父子分块</td><td>子块检索，父块回填</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 文档入库 -->
+  <section class="page" id="page-ingest">
+    <header class="page-head">
+      <h1>文档入库</h1>
+      <div class="actions">
+        <button class="btn ghost">增量更新</button>
+        <button class="btn primary">开始入库</button>
+      </div>
+    </header>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>上传文档</h3></div>
+        <div class="dropzone">
+          <div class="dz-icon">⬆</div>
+          <div class="dz-text">拖拽文件到此处，或点击选择</div>
+          <div class="dz-sub">支持 PDF / Word / Excel / PPT / Markdown / HTML / 代码 / Notebook</div>
+        </div>
+        <div class="form-row">
+          <label>知识库</label>
+          <select><option>kb_finance</option><option>kb_law</option><option>kb_eng</option><option>+ 新建</option></select>
+          <label>访问组</label>
+          <input value="team_eng" />
+        </div>
+        <div class="form-row">
+          <label class="check"><input type="checkbox" checked /> 自动识别文档类型</label>
+          <label class="check"><input type="checkbox" checked> 精确 + SimHash 去重</label>
+          <label class="check"><input type="checkbox" checked> 质量打分</label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>入库流水线</h3></div>
+        <ol class="pipeline">
+          <li class="done">解析 <span class="step-meta">PyMuPDF / unstructured</span></li>
+          <li class="done">清洗 <span class="step-meta">去 boilerplate / 页眉页脚</span></li>
+          <li class="done">去重 <span class="step-meta">SHA256 + SimHash</span></li>
+          <li class="run">切分 <span class="step-meta">结构感知 + 父子分块</span></li>
+          <li>向量化 <span class="step-meta">BGE-M3（本地）</span></li>
+          <li>入库 <span class="step-meta">Milvus + BM25</span></li>
+          <li>索引刷新 <span class="step-meta">kb_version++</span></li>
+        </ol>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>任务列表</h3></div>
+      <table class="table">
+        <thead><tr><th>文件</th><th>类型</th><th>大小</th><th>阶段</th><th>进度</th><th>Chunks</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>2024年报.pdf</td><td>PDF</td><td>4.2 MB</td><td>切分</td><td><div class="bar"><span style="width:62%"></span></div>62%</td><td>—</td><td><span class="tag run">进行中</span></td><td><a class="link">详情</a></td></tr>
+          <tr><td>合同模板.docx</td><td>Word</td><td>120 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>58</td><td><span class="tag ok">完成</span></td><td><a class="link">详情</a></td></tr>
+          <tr><td>core/service.py</td><td>Code</td><td>38 KB</td><td>向量化</td><td><div class="bar"><span style="width:35%"></span></div>35%</td><td>—</td><td><span class="tag run">进行中</span></td><td><a class="link">详情</a></td></tr>
+          <tr><td>财报数据.xlsx</td><td>Excel</td><td>880 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>120</td><td><span class="tag warn">OCR 降级</span></td><td><a class="link">详情</a></td></tr>
+          <tr><td>spec.md</td><td>Markdown</td><td>22 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>34</td><td><span class="tag ok">完成</span></td><td><a class="link">详情</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 检索调试 -->
+  <section class="page" id="page-retrieve">
+    <header class="page-head">
+      <h1>检索调试</h1>
+      <div class="actions">
+        <button class="btn ghost">保存为用例</button>
+        <button class="btn primary">运行</button>
+      </div>
+    </header>
+    <div class="card">
+      <div class="search-box">
+        <input class="search-input" placeholder="输入查询，例如：比亚迪 2024 年电池供应商 Top 3" value="对比 A 与 B 三年营收变化" />
+        <select class="search-mode">
+          <option selected>auto</option>
+          <option>advanced</option>
+          <option>agentic</option>
+        </select>
+        <button class="btn primary">检索</button>
+      </div>
+      <div class="form-row">
+        <label>知识库</label>
+        <select><option>kb_finance</option><option>kb_law</option><option>kb_eng</option><option>全部</option></select>
+        <label>Top-K</label><input value="10" style="width:80px" />
+        <label>用户组</label><input value="team_eng" />
+        <label class="check"><input type="checkbox" checked /> 查询改写</label>
+        <label class="check"><input type="checkbox" checked /> Rerank</label>
+        <label class="check"><input type="checkbox" checked /> MMR</label>
+      </div>
+    </div>
+
+    <div class="grid-debug">
+      <div class="card">
+        <div class="card-head"><h3>Agentic 执行轨迹（ReAct）</h3><span class="tag ok">置信 0.86 · 5 步 · 3.2s</span></div>
+        <ol class="trace">
+          <li><div class="trace-step">① Think</div><div class="trace-body">需对比 A、B 两年营收 → 拆为子查询分别检索</div></li>
+          <li><div class="trace-step">② Act · sub_query</div><div class="trace-body">[A 2022 营收] [A 2023 营收] [A 2024 营收] [B 2022 营收] [B 2023 营收] [B 2024 营收]</div></li>
+          <li><div class="trace-step">③ Observe</div><div class="trace-body">召回 18 chunks · grader: 12 relevant / 4 ambiguous / 2 irrelevant</div></li>
+          <li><div class="trace-step">④ Think</div><div class="trace-body">A 2024 数据缺失 → 改写 query 重搜</div></li>
+          <li><div class="trace-step">⑤ Act · retrieve</div><div class="trace-body">refined: "A 公司 2024 年度总营收" → 召回 3 chunks · 相关度 0.91</div></li>
+          <li><div class="trace-step">⑥ Generate</div><div class="trace-body">基于 15 chunks 生成最终答案 · 置信 0.86</div></li>
+        </ol>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>召回结果（融合后 Top-10）</h3></div>
+        <ul class="chunks">
+          <li><div class="ch-head"><span class="ch-rank">1</span><span class="ch-score">0.94</span><span class="ch-src">2024年报.pdf · p.12</span></div><div class="ch-body">A 公司 2024 年实现营业收入 1,250 亿元，同比增长 8.3%...</div><div class="ch-meta">BM25: 0.71 | Dense: 0.92 | Rerank: 0.94</div></li>
+          <li><div class="ch-head"><span class="ch-rank">2</span><span class="ch-score">0.91</span><span class="ch-src">2023年报.pdf · p.8</span></div><div class="ch-body">A 公司 2023 年营业收入 1,154 亿元，同比增长 6.1%...</div><div class="ch-meta">BM25: 0.68 | Dense: 0.89 | Rerank: 0.91</div></li>
+          <li><div class="ch-head"><span class="ch-rank">3</span><span class="ch-score">0.88</span><span class="ch-src">B_年报2024.pdf · p.15</span></div><div class="ch-body">B 公司 2024 年营收 980 亿元，同比下降 2.1%...</div><div class="ch-meta">BM25: 0.65 | Dense: 0.86 | Rerank: 0.88</div></li>
+          <li><div class="ch-head"><span class="ch-rank">4</span><span class="ch-score">0.85</span><span class="ch-src">B_年报2023.pdf · p.10</span></div><div class="ch-body">B 公司 2023 年营业收入 1,001 亿元...</div><div class="ch-meta">BM25: 0.63 | Dense: 0.84 | Rerank: 0.85</div></li>
+          <li><div class="ch-head"><span class="ch-rank">5</span><span class="ch-score">0.78</span><span class="ch-src">2022年报.pdf · p.6</span></div><div class="ch-body">A 公司 2022 年营收 1,088 亿元...</div><div class="ch-meta">BM25: 0.60 | Dense: 0.76 | Rerank: 0.78</div></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>最终回答</h3><span class="tag ok">Faithfulness 0.91</span></div>
+      <div class="answer">
+        对比 A 与 B 三年营收（单位：亿元）：<br/>
+        · A 公司：2022 = 1,088 | 2023 = 1,154（+6.1%）| 2024 = 1,250（+8.3%）<br/>
+        · B 公司：2022 = 1,020 | 2023 = 1,001（-1.9%）| 2024 = 980（-2.1%）<br/>
+        A 公司三年营收持续增长，B 公司连续两年小幅下滑，差距在 2024 年扩大至 270 亿元。
+      </div>
+    </div>
+  </section>
+
+  <!-- 评估中心 -->
+  <section class="page" id="page-evaluate">
+    <header class="page-head">
+      <h1>评估中心</h1>
+      <div class="actions">
+        <button class="btn ghost">下载 benchmark</button>
+        <button class="btn primary">运行评估</button>
+      </div>
+    </header>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>内置 Benchmark</h3><span class="hint">一键下载到本地缓存</span></div>
+        <table class="table">
+          <thead><tr><th>数据集</th><th>语言</th><th>规模</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr><td>BEIR / SciFact</td><td>EN</td><td>5.4K</td><td><span class="tag ok">已下载</span></td><td><a class="link">评估</a></td></tr>
+            <tr><td>BEIR / NFCorpus</td><td>EN</td><td>3.7K</td><td><span class="tag ok">已下载</span></td><td><a class="link">评估</a></td></tr>
+            <tr><td>BEIR / MSMARCO</td><td>EN</td><td>大</td><td><span class="tag run">下载中 42%</span></td><td><a class="link">暂停</a></td></tr>
+            <tr><td>MTEB-ZH / T2Retrieval</td><td>ZH</td><td>中</td><td><span class="tag ok">已下载</span></td><td><a class="link">评估</a></td></tr>
+            <tr><td>DuReader</td><td>ZH</td><td>大</td><td><span class="tag">未下载</span></td><td><a class="link">下载</a></td></tr>
+            <tr><td>custom / finance_zh</td><td>ZH</td><td>自带</td><td><span class="tag ok">已就绪</span></td><td><a class="link">评估</a></td></tr>
+            <tr><td>custom / law_zh</td><td>ZH</td><td>自带</td><td><span class="tag ok">已就绪</span></td><td><a class="link">评估</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>评估配置</h3></div>
+        <div class="form-row">
+          <label>对比维度</label>
+          <label class="check"><input type="checkbox" checked> RAG 模式（advanced vs agentic）</label>
+        </div>
+        <div class="form-row">
+          <label class="check"><input type="checkbox" checked> Embedder（BGE-M3 vs OpenAI）</label>
+          <label class="check"><input type="checkbox"> 切分策略</label>
+        </div>
+        <div class="form-row">
+          <label>指标</label>
+          <label class="check"><input type="checkbox" checked> Recall@5</label>
+          <label class="check"><input type="checkbox" checked> Recall@10</label>
+          <label class="check"><input type="checkbox" checked> NDCG@10</label>
+          <label class="check"><input type="checkbox" checked> MRR@10</label>
+          <label class="check"><input type="checkbox" checked> Faithfulness</label>
+        </div>
+        <div class="form-row">
+          <label>回归阈值</label><input value="0.95" style="width:80px" />
+          <label class="check"><input type="checkbox" checked> 与基线 diff 阻塞 CI</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>最近评估结果 · BEIR/SciFact</h3><span class="hint">advanced vs agentic · BGE-M3</span></div>
+      <table class="table">
+        <thead><tr><th>模式</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>Faithfulness</th><th>P95 延迟</th><th>vs 基线</th></tr></thead>
+        <tbody>
+          <tr><td>advanced</td><td>0.712</td><td>0.786</td><td>0.684</td><td>0.690</td><td>0.83</td><td>184 ms</td><td><span class="tag ok">+0.0%</span></td></tr>
+          <tr><td>agentic</td><td>0.768</td><td>0.824</td><td>0.731</td><td>0.735</td><td>0.88</td><td>1.9 s</td><td><span class="tag ok">+5.6%</span></td></tr>
+          <tr><td colspan="8" class="muted">agentic 模式 Recall@10 提升 +3.8pt，但延迟 ×10；建议保留 Adaptive 路由，仅多跳/低置信查询升级。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Embedder 横评 · MTEB-ZH/T2Retrieval</h3></div>
+      <div class="chart">
+        <div class="chart-row"><span class="chart-label">BGE-M3（本地）</span><div class="chart-bar"><span style="width:82%"></span></div><span class="chart-val">0.82</span></div>
+        <div class="chart-row"><span class="chart-label">OpenAI 3-large</span><div class="chart-bar"><span style="width:84%"></span></div><span class="chart-val">0.84</span></div>
+        <div class="chart-row"><span class="chart-label">Cohere v3</span><div class="chart-bar"><span style="width:80%"></span></div><span class="chart-val">0.80</span></div>
+        <div class="chart-row"><span class="chart-label">Jina v3</span><div class="chart-bar"><span style="width:79%"></span></div><span class="chart-val">0.79</span></div>
+      </div>
+      <div class="muted small">BGE-M3 本地与外网 OpenAI 差距 2pt，但零外网依赖 + 原生 sparse，作为默认更优。</div>
+    </div>
+  </section>
+
+  <!-- 监控 -->
+  <section class="page" id="page-monitor">
+    <header class="page-head">
+      <h1>监控</h1>
+      <div class="actions"><button class="btn ghost">导出报告</button></div>
+    </header>
+    <div class="kpi-row">
+      <div class="kpi"><div class="kpi-label">duplicate_rate</div><div class="kpi-value good">3.1%</div><div class="kpi-foot">阈值 < 5%</div></div>
+      <div class="kpi"><div class="kpi-label">invalid_rate</div><div class="kpi-value good">1.2%</div><div class="kpi-foot">阈值 < 2%</div></div>
+      <div class="kpi"><div class="kpi-label">retrieval_noise_rate</div><div class="kpi-value warn">12.4%</div><div class="kpi-foot">阈值 < 15%</div></div>
+      <div class="kpi"><div class="kpi-label">P95 retrieve</div><div class="kpi-value good">182 ms</div><div class="kpi-foot">目标 < 200ms</div></div>
+      <div class="kpi"><div class="kpi-label">cache hit</div><div class="kpi-value">63%</div><div class="kpi-foot">7 天</div></div>
+      <div class="kpi"><div class="kpi-label">Agentic 占比</div><div class="kpi-value">14%</div><div class="kpi-foot">Adaptive 路由</div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>检索延迟分布（24h）</h3></div>
+      <div class="spark">
+        <svg viewBox="0 0 600 120" preserveAspectRatio="none">
+          <polyline fill="none" stroke="#4f7cff" stroke-width="2"
+            points="0,80 30,70 60,75 90,60 120,65 150,55 180,60 210,50 240,55 270,45 300,50 330,40 360,45 390,35 420,42 450,30 480,38 510,28 540,32 570,25 600,30" />
+          <polyline fill="rgba(79,124,255,0.1)" stroke="none"
+            points="0,80 30,70 60,75 90,60 120,65 150,55 180,60 210,50 240,55 270,45 300,50 330,40 360,45 390,35 420,42 450,30 480,38 510,28 540,32 570,25 600,30 600,120 0,120" />
+        </svg>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>近期告警</h3></div>
+      <table class="table">
+        <thead><tr><th>时间</th><th>指标</th><th>触发值</th><th>阈值</th><th>级别</th><th>处置</th></tr></thead>
+        <tbody>
+          <tr><td>14:32</td><td>retrieval_noise_rate</td><td>15.8%</td><td>15%</td><td><span class="tag warn">warn</span></td><td>已触发 reranker 参数复查</td></tr>
+          <tr><td>09:12</td><td>invalid_rate</td><td>2.3%</td><td>2%</td><td><span class="tag warn">warn</span></td><td>OCR 降级，已记录</td></tr>
+          <tr><td>03:00</td><td>P95 latency</td><td>210 ms</td><td>200 ms</td><td><span class="tag warn">warn</span></td><td>已自动降级关闭 HyDE</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script src="./app.js"></script>
+</body>
+</html>
