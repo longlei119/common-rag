@@ -139,6 +139,97 @@ def test_react_agent_stops_on_confidence():
     assert len(state.steps) <= 2
 
 
+# ---- Corrective RAG 三态分支（§9.3）----
+
+def _build_react_retriever(docs: dict[str, str]):
+    """构造一个灌好 docs 的 HybridRetriever。"""
+    from standard_rag.embedders.hashing import HashingEmbedder
+    from standard_rag.retrieval.hybrid import HybridRetriever
+    from standard_rag.stores.vector.inmemory import InMemoryVectorStore
+    from standard_rag.stores.keyword.bm25 import InMemoryBM25Store
+    from standard_rag.core.types import Document
+    from standard_rag.ingest.pipeline import IngestPipeline
+
+    emb = HashingEmbedder(dim=64)
+    vs = InMemoryVectorStore()
+    bm = InMemoryBM25Store()
+    retriever = HybridRetriever(emb, vs, bm)
+    pipe = IngestPipeline(emb, vs, bm)
+    for did, text in docs.items():
+        pipe.ingest_document(Document(
+            doc_id=did, source=f"x://{did}", mime="text/plain",
+            content=text, tenant_id="t1",
+        ))
+    return retriever
+
+
+def test_corrective_relevant_branch_generates_immediately():
+    """grader=relevant → 直接 generate，不重检索。"""
+    from standard_rag.agents.react import ReActAgent
+    from standard_rag.llm.stub import StubLLM
+
+    retriever = _build_react_retriever({"d1": "RAG 检索增强生成 检索 增强 生成"})
+    agent = ReActAgent(
+        retriever=retriever, llm=StubLLM(), grader=Grader(),
+        max_steps=3, conf_thresh=0.3,
+    )
+    state = agent.run(Query(query="RAG 检索 增强 生成", tenant_id="t1"))
+    # 应有 retrieve + generate 两步，无 rewrite
+    actions = [s.action for s in state.steps]
+    assert "generate" in actions
+    assert "rewrite" not in actions
+    assert state.answer is not None
+
+
+def test_corrective_ambiguous_branch_triggers_rewrite():
+    """grader=ambiguous → 改写 query 重检索，trace 含 rewrite 步骤。"""
+    from standard_rag.agents.react import ReActAgent
+    from standard_rag.llm.stub import StubLLM
+
+    # 灌入弱相关文档，使首轮 grader 给 ambiguous（score 在 0.1~0.3 之间）
+    retriever = _build_react_retriever({"d1": "检索 文档 基础概念"})
+    agent = ReActAgent(
+        retriever=retriever, llm=StubLLM(), grader=Grader(),
+        max_steps=3, conf_thresh=0.5,  # 高阈值，迫使 ambiguous 时重试
+    )
+    state = agent.run(Query(query="RAG 检索 增强", tenant_id="t1"))
+    actions = [s.action for s in state.steps]
+    # 至少应有一次 retrieve；ambiguous 或 irrelevant（低相关）应触发 rewrite
+    assert "retrieve" in actions
+    # 若首检 grade 不是 relevant（构造下不会 relevant），应触发 rewrite
+    has_relevant = any("relevant" in (s.detail or "") and "irrelevant" not in (s.detail or "")
+                       for s in state.steps if s.action == "retrieve")
+    if not has_relevant:
+        assert "rewrite" in actions, f"应触发 rewrite，实际 actions={actions}"
+
+
+def test_corrective_irrelevant_branch_refuses_or_upgrades():
+    """grader=irrelevant → 不强行生成无依据答案；ReAct 应输出 refuse 信号。
+
+    用一个返回固定文本的 FakeLLM，避免 StubLLM 回显 prompt 里的"不足以"
+    字样造成测试假阳性。验证 state.refused 或 answer 含 ReAct 自身的拒绝标识。
+    """
+    from standard_rag.agents.react import ReActAgent
+    from standard_rag.core.interfaces import LLM
+
+    class FakeLLM(LLM):
+        def generate(self, prompt: str, system: str | None = None) -> str:
+            return "模型生成的答案"
+        def name(self) -> str:
+            return "fake"
+
+    retriever = _build_react_retriever({"d1": "苹果 香蕉 橘子 葡萄 西瓜"})
+    agent = ReActAgent(
+        retriever=retriever, llm=FakeLLM(), grader=Grader(),
+        max_steps=2, conf_thresh=0.5,
+    )
+    state = agent.run(Query(query="量子力学 波函数", tenant_id="t1"))
+    # irrelevant 且重检仍 irrelevant → state.refused=True，answer 是拒绝话术
+    assert getattr(state, "refused", False) is True
+    assert state.answer is not None
+    assert any(k in state.answer for k in ("无法", "不足以", "未找到", "no relevant", "irrelevant", "不能"))
+
+
 # ---- AgenticRAG 编排 ----
 
 def test_agentic_rag_end_to_end():
