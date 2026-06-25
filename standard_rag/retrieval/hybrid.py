@@ -129,15 +129,17 @@ class HybridRetriever(Retriever):
 
         # ③ Rerank（可选）
         rerank_scores: dict[str, float] = {}
-        if self.reranker is not None and candidates:
+        reranker_active = self.reranker is not None and candidates
+        if reranker_active:
             ranked = self.reranker.rerank(q, candidates, top_k=max(query.top_k * 2, query.top_k))
             candidates = [c for c, _ in ranked]
             for c, s in ranked:
                 rerank_scores[c.chunk_id] = s
 
-        # ④ MMR 去冗余
+        # ④ MMR 去冗余：reranker 启用时用 rerank_scores，否则用 fused
+        mmr_scores = rerank_scores if reranker_active else fused
         if self.use_mmr and len(candidates) > query.top_k:
-            top_chunks = mmr(candidates, fused, query.top_k,
+            top_chunks = mmr(candidates, mmr_scores, query.top_k,
                              lambda_=self.mmr_lambda, embedder=self.embedder)
         else:
             top_chunks = candidates[:query.top_k]
@@ -145,10 +147,13 @@ class HybridRetriever(Retriever):
         # ⑤ 同源限流
         top_chunks = apply_same_doc_limit(top_chunks, max_per_doc=self.max_per_doc)
 
+        # 最终 score：reranker 启用时用 rerank score，否则用 fused
+        final_score = (lambda c: rerank_scores.get(c.chunk_id, 0.0)) if reranker_active \
+            else (lambda c: fused.get(c.chunk_id, 0.0))
         return [
             RetrievalResult(
                 chunk=c,
-                score=fused.get(c.chunk_id, 0.0),
+                score=final_score(c),
                 scores={
                     "bm25": sparse_scores.get(c.chunk_id, 0.0),
                     "dense": dense_scores.get(c.chunk_id, 0.0),

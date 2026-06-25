@@ -89,3 +89,68 @@ def test_bge_reranker_lazy_import_error():
         from standard_rag.retrieval.reranker import BgeReranker
         with pytest.raises(ImportError, match="sentence-transformers"):
             BgeReranker()
+
+
+# ===== reranker 分数接入 MMR =====
+
+def test_reranker_scores_used_in_mmr_when_enabled():
+    """HybridRetriever 启用 reranker 时，MMR 与最终 score 应使用 rerank_scores。"""
+    from standard_rag.embedders.hashing import HashingEmbedder
+    from standard_rag.retrieval.hybrid import HybridRetriever
+    from standard_rag.stores.vector.inmemory import InMemoryVectorStore
+    from standard_rag.stores.keyword.bm25 import InMemoryBM25Store
+    from standard_rag.core.types import Document
+    from standard_rag.ingest.pipeline import IngestPipeline
+
+    # 用一个会反转顺序的 FakeReranker：score = 1 - fused
+    class ReverseReranker(Reranker):
+        def rerank(self, query, chunks, top_k=10):
+            # 按 chunk_id 倒序赋分（与 fused 反向）
+            ranked = sorted(chunks, key=lambda c: c.chunk_id, reverse=True)
+            return [(c, 1.0 - i * 0.1) for i, c in enumerate(ranked[:top_k])]
+
+    emb = HashingEmbedder(dim=64)
+    vs = InMemoryVectorStore()
+    bm = InMemoryBM25Store()
+    pipe = IngestPipeline(emb, vs, bm)
+    for i in range(6):
+        pipe.ingest_document(Document(
+            doc_id=f"d{i}", source=f"x://{i}", mime="text/plain",
+            content=f"文档 {i} 检索 增强 生成", tenant_id="t1",
+        ))
+    retriever = HybridRetriever(
+        emb, vs, bm, use_mmr=True, reranker=ReverseReranker(), max_per_doc=10,
+    )
+    q = Query(query="检索 增强 生成", tenant_id="t1", top_k=3)
+    results = retriever.retrieve(q)
+    assert len(results) <= 3
+    # 启用 reranker 时，最终 score 应等于 rerank score 而非 fused
+    for r in results:
+        assert r.scores["rerank"] > 0.0
+        # 主 score 应该是 rerank 分数（不是 fused）
+        assert r.score == r.scores["rerank"]
+
+
+def test_no_reranker_uses_fused_score():
+    """未启用 reranker 时，最终 score 仍是 fused。"""
+    from standard_rag.embedders.hashing import HashingEmbedder
+    from standard_rag.retrieval.hybrid import HybridRetriever
+    from standard_rag.stores.vector.inmemory import InMemoryVectorStore
+    from standard_rag.stores.keyword.bm25 import InMemoryBM25Store
+    from standard_rag.core.types import Document
+    from standard_rag.ingest.pipeline import IngestPipeline
+
+    emb = HashingEmbedder(dim=64)
+    vs = InMemoryVectorStore()
+    bm = InMemoryBM25Store()
+    pipe = IngestPipeline(emb, vs, bm)
+    pipe.ingest_document(Document(
+        doc_id="d1", source="x://1", mime="text/plain",
+        content="检索 增强 生成 文档", tenant_id="t1",
+    ))
+    retriever = HybridRetriever(emb, vs, bm, use_mmr=True, reranker=None)
+    q = Query(query="检索 增强", tenant_id="t1", top_k=3)
+    results = retriever.retrieve(q)
+    for r in results:
+        assert r.score == r.scores["fused"]
+        assert r.scores["rerank"] == 0.0
