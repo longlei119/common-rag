@@ -1,0 +1,55 @@
+# standard-rag 默认配置示例
+# 复制为 config.local.yaml 并按需修改
+
+tenant:
+  default: default
+
+embedder:
+  # 默认本地（哈希，仅用于测试）；生产改 bge_m3 或 openai
+  provider: hashing
+  dim: 128
+  # provider: bge_m3
+  # model: BAAI/bge-m3
+  # device: cpu
+  # provider: openai
+  # model: text-embedding-3-large
+  # base_url: https://api.openai.com/v1
+  # api_key: ${OPENAI_API_KEY}
+
+vector_store:
+  provider: inmemory
+  # provider: milvus
+  # uri: http://127.0.0.1:19530
+  # collection_prefix: stdrag_
+
+keyword_store:
+  provider: bm25
+  k1: 1.5
+  b: 0.75
+
+reranker:
+  provider: null
+  top_k: 20
+
+llm:
+  provider: stub
+  # provider: openai_compat
+  # model: qwen2.5-32b-instruct
+  # base_url: http://127.0.0.1:8000/v1
+  # api_key: ${LLM_API_KEY}
+
+retrieval:
+  top_k: 10
+  rrf_k: 60
+  mmr_lambda: 0.5
+  use_mmr: true
+  candidate_multiplier: 4
+
+ingest:
+  chunk_size: 512
+  chunk_overlap: 64
+
+agent:
+  enabled: false
+  max_steps: 5
+  conf_thresh: 0.8
