@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from standard_rag.agents.agentic import AgenticRAG, AgenticResult
 from standard_rag.config import Settings
 from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, VectorStore
 from standard_rag.core.types import Query, RetrievalResult
@@ -24,7 +25,7 @@ class RAGClient:
     rag = RAGClient.from_config_file("config.yaml")
     rag.ingest("doc.md", tenant_id="t1")
     results = rag.retrieve("问题", tenant_id="t1")
-    answer = rag.answer("问题", tenant_id="t1")
+    answer = rag.answer("问题", tenant_id="t1", mode="auto")
     ```
     """
 
@@ -46,6 +47,14 @@ class RAGClient:
         )
         self.answerer: Answerer | None = (
             Answerer(llm=self.llm) if self.llm is not None else None
+        )
+        self.agentic: AgenticRAG | None = (
+            AgenticRAG(
+                retriever=self.retriever, llm=self.llm,
+                max_steps=self.settings.agent.max_steps,
+                conf_thresh=self.settings.agent.conf_thresh,
+            )
+            if self.llm is not None else None
         )
 
     @classmethod
@@ -94,19 +103,27 @@ class RAGClient:
         top_k: int | None = None,
         kb_ids: list[str] | None = None,
         user_groups: list[str] | None = None,
-    ) -> str:
-        if self.answerer is None:
+        mode: str = "auto",
+        return_trace: bool = False,
+    ):
+        """生成答案。mode: auto | advanced | agentic。
+
+        return_trace=False 返回 str；True 返回 (answer, AgenticResult)。
+        """
+        if self.agentic is None:
             raise RuntimeError("LLM 未配置，无法生成答案；请在 config.llm.provider 设置")
-        results = self.retrieve(
-            query, tenant_id=tenant_id, top_k=top_k,
-            kb_ids=kb_ids, user_groups=user_groups,
-        )
         q = Query(
             query=query,
             tenant_id=tenant_id or self.settings.tenant.default,
             top_k=top_k or self.settings.retrieval.top_k,
+            kb_ids=kb_ids or [],
+            user_groups=user_groups or [],
+            mode=mode,
         )
-        return self.answerer.answer(q, results)
+        result = self.agentic.run(q)
+        if return_trace:
+            return result.answer, result
+        return result.answer
 
     def delete_doc(self, doc_id: str) -> int:
         return self.ingest_pipeline.delete_doc(doc_id)

@@ -93,3 +93,37 @@ def test_client_unknown_provider_falls_back_to_default():
     client = RAGClient(settings=s)
     # 应回退到 hashing embedder
     assert client.embedder.name() == "hashing"
+
+
+def test_client_answer_auto_mode():
+    """SDK answer 支持 mode=auto，走 AgenticRAG 编排。"""
+    client = _client()
+    p = _write_tmp("a.md", "# 概述\nRAG 检索增强生成是结合检索与生成的范式。")
+    client.ingest(p, tenant_id="t1")
+    ans = client.answer("什么是 RAG?", tenant_id="t1", mode="auto")
+    assert isinstance(ans, str)
+    assert len(ans) > 0
+
+
+def test_client_answer_agentic_with_trace():
+    """复杂查询升级 agentic，return_trace 返回轨迹。"""
+    client = _client()
+    p = _write_tmp("a.md", "# 概述\nRAG 检索增强生成是结合检索与生成的范式。")
+    client.ingest(p, tenant_id="t1")
+    ans, result = client.answer(
+        "对比 RAG 与传统检索的差异", tenant_id="t1",
+        mode="auto", return_trace=True,
+    )
+    assert isinstance(ans, str)
+    assert result.mode in {"advanced", "agentic"}
+    assert len(result.trace) > 0
+    # 复杂查询（含"对比""差异"）应升级 agentic
+    assert result.mode == "agentic"
+
+
+def test_client_answer_forced_advanced():
+    client = _client()
+    p = _write_tmp("a.md", "# T\nRAG 内容")
+    client.ingest(p, tenant_id="t1")
+    ans, result = client.answer("对比 A 与 B", tenant_id="t1", mode="advanced", return_trace=True)
+    assert result.mode == "advanced"
