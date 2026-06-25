@@ -14,6 +14,7 @@ from standard_rag.factory import (
     build_vector_store,
 )
 from standard_rag.generation.answerer import Answerer
+from standard_rag.ingest.incremental import IncrementalManager
 from standard_rag.ingest.pipeline import IngestPipeline, IngestResult
 from standard_rag.retrieval.hybrid import HybridRetriever
 
@@ -38,12 +39,14 @@ class RAGClient:
         self.retriever: HybridRetriever = build_retriever(
             self.settings, self.embedder, self.vector_store, self.keyword_store,
         )
+        self.incremental = IncrementalManager()
         self.ingest_pipeline: IngestPipeline = IngestPipeline(
             embedder=self.embedder,
             vector_store=self.vector_store,
             keyword_store=self.keyword_store,
             chunk_size=self.settings.ingest.chunk_size,
             chunk_overlap=self.settings.ingest.chunk_overlap,
+            incremental=self.incremental,
         )
         self.answerer: Answerer | None = (
             Answerer(llm=self.llm) if self.llm is not None else None
