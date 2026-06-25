@@ -71,6 +71,19 @@ def test_answer():
     assert data["mode"] in {"advanced", "agentic"}
 
 
+def test_answer_llm_not_configured_returns_400():
+    """LLM 未配置时 /answer 应返回 400 友好错误，而非 500。"""
+    s = Settings()
+    s.embedder.provider = "hashing"
+    s.embedder.dim = 64
+    s.llm.provider = None  # 显式禁用 LLM
+    app = create_app(settings=s)
+    client = TestClient(app)
+    r = client.post("/answer", json={"query": "x", "tenant_id": "t1"})
+    assert r.status_code == 400
+    assert "LLM" in r.json()["detail"]
+
+
 def test_admin_config_get_and_update():
     app = _client()
     client = TestClient(app)

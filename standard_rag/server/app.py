@@ -84,6 +84,11 @@ def create_app(settings: Settings | None = None, client: RAGClient | None = None
 
     @app.post("/answer")
     def answer(req: AnswerRequest):
+        if rag.agentic is None:
+            raise HTTPException(
+                status_code=400,
+                detail="LLM 未配置，无法生成答案；请在 config.llm.provider 设置（如 stub）",
+            )
         ans, result = rag.answer(
             req.query, tenant_id=req.tenant_id, top_k=req.top_k,
             kb_ids=req.kb_ids, user_groups=req.user_groups,

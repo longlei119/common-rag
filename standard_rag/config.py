@@ -44,7 +44,8 @@ class RerankerConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    provider: str | None = None          # None=不启用 | openai_compat | vllm | ollama | stub
+    # 默认 stub：开箱即用，无需外部 LLM；生产改 openai_compat/vllm/ollama
+    provider: str | None = "stub"
     model: str | None = None
     base_url: str | None = None
     api_key: SecretStr | None = None
