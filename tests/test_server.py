@@ -173,3 +173,21 @@ def test_upload_and_ingest(tmp_path):
     ing = r.json()
     assert ing["chunk_count"] > 0
     assert ing["tenant_id"] == "t1"
+
+
+def test_static_index_html_exists():
+    """拆分后 static/index.html 物理文件存在，且 / 路由读取它。"""
+    from pathlib import Path
+    from standard_rag.server import app as app_module
+    static_path = Path(app_module.__file__).parent / "static" / "index.html"
+    assert static_path.exists()
+    html = static_path.read_text(encoding="utf-8")
+    assert "<!doctype html>" in html.lower()
+    assert "page-monitor" in html  # 六页布局标识
+
+
+def test_routes_and_admin_modules_importable():
+    """routes.py 与 admin.py 独立模块可导入，且注册路由函数存在。"""
+    from standard_rag.server import routes, admin
+    assert callable(routes.register_routes)
+    assert callable(admin.register_admin)

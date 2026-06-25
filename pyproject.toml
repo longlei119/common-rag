@@ -74,6 +74,9 @@ packages = [
 ]
 include-package-data = false
 
+[tool.setuptools.package-data]
+"standard_rag.server" = ["static/*.html", "static/*.css", "static/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
