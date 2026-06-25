@@ -2,4 +2,4 @@
 
 from standard_rag.stores.vector.inmemory import InMemoryVectorStore
 
-__all__ = ["InMemoryVectorStore"]
+__all__ = ["InMemoryVectorStore", "ChromaVectorStore"]

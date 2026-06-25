@@ -59,6 +59,7 @@ packages = [
   "standard_rag.stores",
   "standard_rag.stores.vector",
   "standard_rag.stores.keyword",
+  "standard_rag.stores.meta",
   "standard_rag.retrieval",
   "standard_rag.ingest",
   "standard_rag.llm",

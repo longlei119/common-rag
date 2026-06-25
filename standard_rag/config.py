@@ -36,6 +36,7 @@ class KeywordStoreConfig(BaseModel):
     provider: str = "bm25"               # bm25 | elasticsearch
     k1: float = 1.5
     b: float = 0.75
+    uri: str | None = None               # ES: http://localhost:9200
 
 
 class RerankerConfig(BaseModel):

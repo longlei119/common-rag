@@ -19,7 +19,13 @@ def build_vector_store(s: Settings) -> VectorStore:
     p = s.vector_store.provider.lower()
     if p in {"inmemory", "memory"}:
         return InMemoryVectorStore()
-    # TODO: chroma / milvus
+    if p == "chroma":
+        from standard_rag.stores.vector.chroma import ChromaVectorStore
+        return ChromaVectorStore(
+            collection_name=f"{s.vector_store.collection_prefix}default",
+            persist_path=s.vector_store.uri or None,
+        )
+    # milvus 待实现
     return InMemoryVectorStore()
 
 
@@ -27,6 +33,10 @@ def build_keyword_store(s: Settings) -> KeywordStore:
     p = s.keyword_store.provider.lower()
     if p == "bm25":
         return InMemoryBM25Store(k1=s.keyword_store.k1, b=s.keyword_store.b)
+    if p == "elasticsearch":
+        from standard_rag.stores.keyword.elasticsearch import ElasticsearchKeywordStore
+        hosts = [s.keyword_store.uri] if s.keyword_store.uri else None
+        return ElasticsearchKeywordStore(index_prefix=s.vector_store.collection_prefix, hosts=hosts)
     return InMemoryBM25Store(k1=s.keyword_store.k1, b=s.keyword_store.b)
 
 
