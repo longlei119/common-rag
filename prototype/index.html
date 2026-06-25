@@ -71,10 +71,10 @@
         <table class="table">
           <thead><tr><th>文档</th><th>类型</th><th>状态</th><th>Chunks</th><th>时间</th></tr></thead>
           <tbody>
-            <tr><td>2024年报.pdf</td><td>PDF</td><td><span class="tag ok">完成</span></td><td>342</td><td>2 分钟前</td></tr>
-            <tr><td>合同模板.docx</td><td>Word</td><td><span class="tag ok">完成</span></td><td>58</td><td>14 分钟前</td></tr>
-            <tr><td>core/service.py</td><td>Code</td><td><span class="tag run">切分中</span></td><td>—</td><td>刚刚</td></tr>
-            <tr><td>财报数据.xlsx</td><td>Excel</td><td><span class="tag warn">OCR 降级</span></td><td>120</td><td>1 小时前</td></tr>
+            <tr><td><a class="link" data-doc="2024年报.pdf">2024年报.pdf</a></td><td>PDF</td><td><span class="tag ok">完成</span></td><td>342</td><td>2 分钟前</td></tr>
+            <tr><td><a class="link" data-doc="合同模板.docx">合同模板.docx</a></td><td>Word</td><td><span class="tag ok">完成</span></td><td>58</td><td>14 分钟前</td></tr>
+            <tr><td><a class="link" data-doc="core/service.py">core/service.py</a></td><td>Code</td><td><span class="tag run">切分中</span></td><td>—</td><td>刚刚</td></tr>
+            <tr><td><a class="link" data-doc="财报数据.xlsx">财报数据.xlsx</a></td><td>Excel</td><td><span class="tag warn">OCR 降级</span></td><td>120</td><td>1 小时前</td></tr>
           </tbody>
         </table>
       </div>
@@ -270,11 +270,11 @@
       <table class="table">
         <thead><tr><th>文件</th><th>类型</th><th>大小</th><th>阶段</th><th>进度</th><th>Chunks</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
-          <tr><td>2024年报.pdf</td><td>PDF</td><td>4.2 MB</td><td>切分</td><td><div class="bar"><span style="width:62%"></span></div>62%</td><td>—</td><td><span class="tag run">进行中</span></td><td><a class="link">详情</a></td></tr>
-          <tr><td>合同模板.docx</td><td>Word</td><td>120 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>58</td><td><span class="tag ok">完成</span></td><td><a class="link">详情</a></td></tr>
-          <tr><td>core/service.py</td><td>Code</td><td>38 KB</td><td>向量化</td><td><div class="bar"><span style="width:35%"></span></div>35%</td><td>—</td><td><span class="tag run">进行中</span></td><td><a class="link">详情</a></td></tr>
-          <tr><td>财报数据.xlsx</td><td>Excel</td><td>880 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>120</td><td><span class="tag warn">OCR 降级</span></td><td><a class="link">详情</a></td></tr>
-          <tr><td>spec.md</td><td>Markdown</td><td>22 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>34</td><td><span class="tag ok">完成</span></td><td><a class="link">详情</a></td></tr>
+          <tr><td>2024年报.pdf</td><td>PDF</td><td>4.2 MB</td><td>切分</td><td><div class="bar"><span style="width:62%"></span></div>62%</td><td>—</td><td><span class="tag run">进行中</span></td><a class="link" data-doc="2024年报.pdf">详情</a></tr>
+          <tr><td>合同模板.docx</td><td>Word</td><td>120 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>58</td><td><span class="tag ok">完成</span></td><a class="link" data-doc="合同模板.docx">详情</a></tr>
+          <tr><td>core/service.py</td><td>Code</td><td>38 KB</td><td>向量化</td><td><div class="bar"><span style="width:35%"></span></div>35%</td><td>—</td><td><span class="tag run">进行中</span></td><a class="link" data-doc="core/service.py">详情</a></tr>
+          <tr><td>财报数据.xlsx</td><td>Excel</td><td>880 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>120</td><td><span class="tag warn">OCR 降级</span></td><a class="link" data-doc="财报数据.xlsx">详情</a></tr>
+          <tr><td>spec.md</td><td>Markdown</td><td>22 KB</td><td>完成</td><td><div class="bar"><span style="width:100%"></span></div>100%</td><td>34</td><td><span class="tag ok">完成</span></td><a class="link" data-doc="spec.md">详情</a></tr>
         </tbody>
       </table>
     </div>
@@ -457,6 +457,55 @@
     </div>
   </section>
 </main>
+
+<!-- 文档分块详情抽屉 -->
+<aside class="drawer" id="doc-drawer">
+  <div class="drawer-mask" data-close></div>
+  <div class="drawer-panel">
+    <header class="drawer-head">
+      <div>
+        <h2 id="dd-title">文档分块详情</h2>
+        <div class="dd-sub" id="dd-sub">—</div>
+      </div>
+      <button class="btn ghost" data-close>关闭</button>
+    </header>
+    <div class="drawer-body">
+      <div class="dd-meta">
+        <div class="dd-meta-row"><span class="dd-k">doc_id</span><span class="dd-v" id="dd-docid">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">类型</span><span class="dd-v" id="dd-mime">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">大小</span><span class="dd-v" id="dd-size">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">字数 / Token</span><span class="dd-v" id="dd-tokens">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">版本</span><span class="dd-v" id="dd-version">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">SHA256</span><span class="dd-v mono" id="dd-hash">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">切分策略</span><span class="dd-v" id="dd-chunker">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">chunk_size / overlap</span><span class="dd-v" id="dd-cs">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">质量分</span><span class="dd-v" id="dd-qscore">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">访问组</span><span class="dd-v" id="dd-acl">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">Chunks</span><span class="dd-v" id="dd-chunks-count">—</span></div>
+      </div>
+
+      <div class="dd-toolbar">
+        <input class="dd-filter" id="dd-filter" placeholder="过滤 chunk 内容或章节路径..." />
+        <select class="dd-sort" id="dd-sort">
+          <option value="order">按顺序</option>
+          <option value="tokens">按 Token 降序</option>
+          <option value="section">按章节分组</option>
+        </select>
+        <label class="check"><input type="checkbox" id="dd-parents" /> 仅父块</label>
+        <label class="check"><input type="checkbox" id="dd-content" checked /> 展开内容</label>
+      </div>
+
+      <div class="dd-stats">
+        <span>父块 <b id="dd-n-parent">—</b></span>
+        <span>子块 <b id="dd-n-child">—</b></span>
+        <span>平均 Token <b id="dd-avg-tok">—</b></span>
+        <span>总 Token <b id="dd-sum-tok">—</b></span>
+      </div>
+
+      <div class="dd-chunks" id="dd-chunks"><!-- 由 JS 渲染 --></div>
+    </div>
+  </div>
+</aside>
 
 <script src="./app.js"></script>
 </body>
