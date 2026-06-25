@@ -69,6 +69,18 @@ class ChromaVectorStore(VectorStore):
         after = self._collection.count()
         return before - after
 
+    def get_by_ids(self, chunk_ids: list[str]) -> list[Chunk]:
+        if not chunk_ids:
+            return []
+        res = self._collection.get(ids=list(chunk_ids))
+        out: list[Chunk] = []
+        ids = res.get("ids", []) if isinstance(res, dict) else []
+        docs = res.get("documents", []) if isinstance(res, dict) else []
+        metas = res.get("metadatas", []) if isinstance(res, dict) else []
+        for cid, doc, meta in zip(ids, docs, metas):
+            out.append(_meta_to_chunk(cid, doc or "", meta or {}))
+        return out
+
 
 def _chunk_meta(c: Chunk) -> dict[str, Any]:
     """chroma metadata 只支持 str/int/float/bool，序列化 list/dict。"""

@@ -68,8 +68,36 @@ def build_reranker_from_config(s: Settings) -> Reranker | None:
         return None
 
 
-def build_retriever(s: Settings, embedder: Embedder,
-                    vector_store: VectorStore, keyword_store: KeywordStore) -> HybridRetriever:
+def build_cache_from_config(s: Settings):
+    """按 settings.cache.provider 构建语义缓存。"""
+    p = s.cache.provider
+    if not p or p == "none":
+        return None
+    if p.lower() in ("memory", "inmemory"):
+        from standard_rag.cache.semantic_cache import InMemorySemanticCache
+        return InMemorySemanticCache(similarity_threshold=s.cache.similarity_threshold)
+    if p.lower() == "redis":
+        try:
+            from standard_rag.cache.semantic_cache import RedisSemanticCache
+            return RedisSemanticCache(
+                host=s.cache.redis_host, port=s.cache.redis_port,
+                db=s.cache.redis_db, password=s.cache.redis_password,
+                similarity_threshold=s.cache.similarity_threshold,
+            )
+        except ImportError:
+            return None
+    return None
+
+
+def build_retriever(
+    s: Settings,
+    embedder: Embedder,
+    vector_store: VectorStore,
+    keyword_store: KeywordStore,
+    *,
+    cache=None,
+    incremental=None,
+) -> HybridRetriever:
     return HybridRetriever(
         embedder=embedder,
         vector_store=vector_store,
@@ -79,4 +107,6 @@ def build_retriever(s: Settings, embedder: Embedder,
         candidate_multiplier=s.retrieval.candidate_multiplier,
         use_mmr=s.retrieval.use_mmr,
         reranker=build_reranker_from_config(s),
+        cache=cache,
+        incremental=incremental,
     )

@@ -10,10 +10,16 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from standard_rag.core.interfaces import Embedder, KeywordStore, Reranker, Retriever, VectorStore
 from standard_rag.core.types import Chunk, Query, RetrievalResult
 from standard_rag.retrieval.filters import apply_same_doc_limit, build_filters
 from standard_rag.retrieval.mmr import mmr
+
+if TYPE_CHECKING:
+    from standard_rag.cache.semantic_cache import SemanticCache
+    from standard_rag.ingest.incremental import IncrementalManager
 
 
 def rrf(rankings: list[list[str]], k: int = 60, weights: list[float] | None = None) -> dict[str, float]:
@@ -48,6 +54,8 @@ class HybridRetriever(Retriever):
         use_mmr: bool = True,
         reranker: Reranker | None = None,
         max_per_doc: int = 3,
+        cache: "SemanticCache | None" = None,
+        incremental: "IncrementalManager | None" = None,
     ) -> None:
         self.embedder = embedder
         self.vector_store = vector_store
@@ -58,11 +66,45 @@ class HybridRetriever(Retriever):
         self.use_mmr = use_mmr
         self.reranker = reranker
         self.max_per_doc = max_per_doc
+        self.cache = cache
+        self.incremental = incremental
+        self.last_cache_hit: bool = False
 
     def retrieve(self, query: Query) -> list[RetrievalResult]:
         q = query.query.strip()
         if not q:
             return []
+        self.last_cache_hit = False
+        # 语义缓存命中：直接回填 chunk_ids
+        if self.cache is not None and self.incremental is not None:
+            kb_id = (query.filters or {}).get("kb_id", "default")
+            kb_version = self.incremental.version(kb_id)
+            cached_ids = self.cache.get(
+                query=q, tenant_id=query.tenant_id, kb_version=kb_version,
+            )
+            if cached_ids is not None:
+                chunks = self.vector_store.get_by_ids(cached_ids)
+                if chunks:
+                    self.last_cache_hit = True
+                    order = {c.chunk_id: i for i, c in enumerate(chunks)}
+                    chunks.sort(key=lambda c: order.get(c.chunk_id, 1 << 30))
+                    return [
+                        RetrievalResult(chunk=c, score=1.0, scores={"cache": 1.0})
+                        for c in chunks
+                    ]
+        results = self._retrieve_inner(query)
+        # 写入缓存（仅存 chunk_ids）
+        if self.cache is not None and self.incremental is not None and results:
+            kb_id = (query.filters or {}).get("kb_id", "default")
+            kb_version = self.incremental.version(kb_id)
+            self.cache.put(
+                query=q, tenant_id=query.tenant_id, kb_version=kb_version,
+                chunk_ids=[r.chunk.chunk_id for r in results],
+            )
+        return results
+
+    def _retrieve_inner(self, query: Query) -> list[RetrievalResult]:
+        q = query.query.strip()
         filters = build_filters(query)
         candidate_k = query.top_k * self.candidate_multiplier
 

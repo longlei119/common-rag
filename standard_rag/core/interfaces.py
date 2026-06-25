@@ -55,6 +55,13 @@ class VectorStore(ABC):
     @abstractmethod
     def delete_by_doc(self, doc_id: str) -> int: ...
 
+    def get_by_ids(self, chunk_ids: list[str]) -> list[Chunk]:
+        """按 chunk_id 批量取 Chunk。默认实现返回空，子类可覆写。
+
+        语义缓存命中时用此方法回填 chunk 内容。
+        """
+        return []
+
 
 class KeywordStore(ABC):
     """关键词倒排检索。"""

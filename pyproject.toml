@@ -69,6 +69,7 @@ packages = [
   "standard_rag.agents",
   "standard_rag.agents.tools",
   "standard_rag.observability",
+  "standard_rag.cache",
   "standard_rag.server",
 ]
 include-package-data = false

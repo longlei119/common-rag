@@ -52,6 +52,9 @@ class InMemoryVectorStore(VectorStore):
             self._vectors.pop(cid, None)
         return len(to_del)
 
+    def get_by_ids(self, chunk_ids: list[str]) -> list[Chunk]:
+        return [self._chunks[cid] for cid in chunk_ids if cid in self._chunks]
+
 
 def _match_filters(chunk: Chunk, filters: dict[str, Any] | None) -> bool:
     if not filters:

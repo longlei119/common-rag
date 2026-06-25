@@ -81,6 +81,15 @@ class AgentConfig(BaseModel):
     conf_thresh: float = 0.8
 
 
+class CacheConfig(BaseModel):
+    provider: str | None = None         # memory / redis / none / None
+    similarity_threshold: float = 0.95
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+    redis_db: int = 0
+    redis_password: str | None = None
+
+
 class Settings(BaseSettings):
     """顶层配置。嵌套字段用 ENV `STDRAG_<SECTION>__<FIELD>` 覆盖。"""
 
@@ -100,6 +109,7 @@ class Settings(BaseSettings):
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
+    cache: CacheConfig = Field(default_factory=CacheConfig)
 
     # ---- 扁平别名（便于 ENV / 构造）----
     @property

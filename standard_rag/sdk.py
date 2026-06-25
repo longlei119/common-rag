@@ -7,6 +7,7 @@ from standard_rag.config import Settings
 from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, VectorStore
 from standard_rag.core.types import Query, RetrievalResult
 from standard_rag.factory import (
+    build_cache_from_config,
     build_embedder,
     build_keyword_store,
     build_llm,
@@ -38,12 +39,10 @@ class RAGClient:
         self.vector_store: VectorStore = build_vector_store(self.settings)
         self.keyword_store: KeywordStore = build_keyword_store(self.settings)
         self.llm: LLM | None = build_llm(self.settings)
-        self.retriever: HybridRetriever = build_retriever(
-            self.settings, self.embedder, self.vector_store, self.keyword_store,
-        )
         self.incremental = IncrementalManager()
         self.metrics: MetricsCollector = MetricsCollector()
         self.tracer: Tracer = get_tracer()
+        self.cache = build_cache_from_config(self.settings)
         self.ingest_pipeline: IngestPipeline = IngestPipeline(
             embedder=self.embedder,
             vector_store=self.vector_store,
@@ -51,6 +50,10 @@ class RAGClient:
             chunk_size=self.settings.ingest.chunk_size,
             chunk_overlap=self.settings.ingest.chunk_overlap,
             incremental=self.incremental,
+        )
+        self.retriever: HybridRetriever = build_retriever(
+            self.settings, self.embedder, self.vector_store, self.keyword_store,
+            cache=self.cache, incremental=self.incremental,
         )
         self.answerer: Answerer | None = (
             Answerer(llm=self.llm) if self.llm is not None else None
@@ -112,6 +115,7 @@ class RAGClient:
             tenant_id=q.tenant_id, user_groups=q.user_groups, mode="advanced",
             retrieved_chunk_ids=[r.chunk.chunk_id for r in results if r.chunk],
             scores=[r.score for r in results],
+            cache_hit=getattr(self.retriever, "last_cache_hit", False),
         )
         return results
 
