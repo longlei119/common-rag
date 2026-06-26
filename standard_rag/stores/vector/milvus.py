@@ -52,7 +52,11 @@ class MilvusVectorStore(VectorStore):
             raise ImportError(
                 "MilvusVectorStore 需要 pymilvus：pip install pymilvus"
             )
-        self._client = _MilvusClient(uri=uri, token=token)
+        # pymilvus 3.0+ 要求 URI 带 scheme；接受 "host:port" 自动补 http://
+        resolved_uri = uri
+        if "://" not in uri and not uri.endswith(".db"):
+            resolved_uri = f"http://{uri}"
+        self._client = _MilvusClient(uri=resolved_uri, token=token)
         self.collection_name = collection_name
         self.dim = dim
         self.metric_type = metric_type
@@ -68,7 +72,7 @@ class MilvusVectorStore(VectorStore):
         schema.add_field("doc_id", _DataType.VARCHAR, max_length=128)
         schema.add_field("tenant_id", _DataType.VARCHAR, max_length=64)
         schema.add_field("kb_id", _DataType.VARCHAR, max_length=64)
-        schema.add_field("access_groups", _DataType.JSON)
+        schema.add_field("access_groups", _DataType.ARRAY, element_type=_DataType.VARCHAR, max_capacity=64, max_length=64)
         schema.add_field("content", _DataType.VARCHAR, max_length=65535)
         schema.add_field("section", _DataType.VARCHAR, max_length=256)
         schema.add_field("meta", _DataType.JSON)
