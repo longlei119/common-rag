@@ -103,17 +103,49 @@ class SQLiteMetaStore:
         ).fetchone()
         return _row_to_doc(row) if row else None
 
-    def list_docs(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+    def list_docs(self, tenant_id: str | None = None, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+        """查询文档列表（分页）。
+
+        Args:
+            tenant_id: 租户 ID（可选）
+            page: 页码，从 1 开始
+            page_size: 每页数量
+
+        Returns:
+            {"docs": [...], "total": N, "page": 1, "page_size": 20, "total_pages": M}
+        """
+        conn = self._conn()
+        offset = (page - 1) * page_size
+
+        # 查询总数
         if tenant_id:
-            rows = self._conn().execute(
-                "SELECT * FROM docs WHERE tenant_id=? ORDER BY updated_at DESC",
-                (tenant_id,),
+            count_row = conn.execute(
+                "SELECT COUNT(*) AS n FROM docs WHERE tenant_id=?", (tenant_id,)
+            ).fetchone()
+        else:
+            count_row = conn.execute("SELECT COUNT(*) AS n FROM docs").fetchone()
+        total = count_row["n"] if count_row else 0
+
+        # 查询列表
+        if tenant_id:
+            rows = conn.execute(
+                "SELECT * FROM docs WHERE tenant_id=? ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+                (tenant_id, page_size, offset),
             ).fetchall()
         else:
-            rows = self._conn().execute(
-                "SELECT * FROM docs ORDER BY updated_at DESC"
+            rows = conn.execute(
+                "SELECT * FROM docs ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+                (page_size, offset),
             ).fetchall()
-        return [_row_to_doc(r) for r in rows]
+
+        total_pages = (total + page_size - 1) // page_size if page_size > 0 else 0
+        return {
+            "docs": [_row_to_doc(r) for r in rows],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        }
 
     def delete_doc(self, doc_id: str) -> int:
         conn = self._conn()
