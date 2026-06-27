@@ -72,7 +72,6 @@ class MilvusVectorStore(VectorStore):
         schema.add_field("doc_id", _DataType.VARCHAR, max_length=128)
         schema.add_field("tenant_id", _DataType.VARCHAR, max_length=64)
         schema.add_field("kb_id", _DataType.VARCHAR, max_length=64)
-        schema.add_field("access_groups", _DataType.ARRAY, element_type=_DataType.VARCHAR, max_capacity=64, max_length=64)
         schema.add_field("content", _DataType.VARCHAR, max_length=65535)
         schema.add_field("section", _DataType.VARCHAR, max_length=256)
         schema.add_field("meta", _DataType.JSON)
@@ -98,7 +97,6 @@ class MilvusVectorStore(VectorStore):
                 "doc_id": c.doc_id,
                 "tenant_id": c.tenant_id,
                 "kb_id": str(c.meta.get("kb_id", "default")),
-                "access_groups": list(c.access_groups or []),
                 "content": (c.content or "")[:65535],
                 "section": str(c.section or "")[:256],
                 "meta": _jsonable(c.meta or {}),
@@ -200,7 +198,6 @@ def _entity_to_chunk(entity: dict) -> Chunk:
         content=entity.get("content", ""),
         section=entity.get("section") or None,
         meta=entity.get("meta") or {},
-        access_groups=entity.get("access_groups") or [],
     )
 
 
