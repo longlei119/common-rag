@@ -31,6 +31,7 @@ class VectorStoreConfig(BaseModel):
     uri: str | None = None               # chroma: 持久化路径；milvus: host:port
     token: SecretStr | None = None       # milvus: Zilliz Cloud token
     collection_prefix: str = "stdrag_"
+    collection_name: str | None = None   # 直接指定集合名（优先于 prefix）
 
 
 class KeywordStoreConfig(BaseModel):

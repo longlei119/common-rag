@@ -17,12 +17,14 @@ def build_embedder(s: Settings) -> Embedder:
 
 def build_vector_store(s: Settings) -> VectorStore:
     p = s.vector_store.provider.lower()
+    # 优先使用 collection_name，否则用 prefix + default
+    collection = s.vector_store.collection_name or f"{s.vector_store.collection_prefix}default"
     if p in {"inmemory", "memory"}:
         return InMemoryVectorStore()
     if p == "chroma":
         from standard_rag.stores.vector.chroma import ChromaVectorStore
         return ChromaVectorStore(
-            collection_name=f"{s.vector_store.collection_prefix}default",
+            collection_name=collection,
             persist_path=s.vector_store.uri or None,
         )
     if p == "milvus":
@@ -30,7 +32,7 @@ def build_vector_store(s: Settings) -> VectorStore:
         return MilvusVectorStore(
             uri=s.vector_store.uri or "localhost:19530",
             token=s.vector_store.token.get_secret_value() if s.vector_store.token else None,
-            collection_name=f"{s.vector_store.collection_prefix}default",
+            collection_name=collection,
             dim=s.embedder.dim,
         )
     return InMemoryVectorStore()

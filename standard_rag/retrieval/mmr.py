@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import math
 
 from standard_rag.core.interfaces import Embedder
@@ -24,7 +25,12 @@ def mmr(
         return []
     if not embedder or len(chunks) == 1:
         return sorted(chunks, key=lambda c: scores.get(c.chunk_id, 0.0), reverse=True)[:top_k]
-    vecs = {c.chunk_id: embedder.embed([c.content])[0] for c in chunks}
+
+    # 批量获取所有 chunk 的向量（并发调用 embedder）
+    contents = [c.content for c in chunks]
+    vecs_list = embedder.embed(contents)
+    vecs = {c.chunk_id: vecs_list[i] for i, c in enumerate(chunks)}
+
     selected: list[Chunk] = []
     remaining = list(chunks)
     while remaining and len(selected) < top_k:

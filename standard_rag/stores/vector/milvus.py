@@ -113,7 +113,7 @@ class MilvusVectorStore(VectorStore):
             data=[query_vec],
             limit=top_k,
             filter=expr or "",
-            output_fields=["chunk_id", "doc_id", "tenant_id", "access_groups",
+            output_fields=["chunk_id", "doc_id", "tenant_id",
                            "content", "section", "meta"],
         )
         out: list[tuple[Chunk, float]] = []
@@ -152,7 +152,7 @@ class MilvusVectorStore(VectorStore):
         res = self._client.query(
             collection_name=self.collection_name,
             filter=f'chunk_id in [{ids_str}]',
-            output_fields=["chunk_id", "doc_id", "tenant_id", "access_groups",
+            output_fields=["chunk_id", "doc_id", "tenant_id",
                            "content", "section", "meta"],
         )
         out: list[Chunk] = []

@@ -51,12 +51,23 @@ def _build_jina(s: Settings) -> Embedder:
     )
 
 
+def _build_doubao(s: Settings) -> Embedder:
+    from standard_rag.embedders.remote.doubao import DoubaoEmbedder
+    api_key = s.embedder.api_key.get_secret_value() if s.embedder.api_key else None
+    return DoubaoEmbedder(
+        api_key=api_key,
+        base_url=s.embedder.base_url or "https://ark.cn-beijing.volces.com/api/v3",
+        model=s.embedder.model or "doubao-embedding-vision-251215",
+    )
+
+
 EMBEDDER_REGISTRY: dict[str, callable] = {
     "hashing": _build_hashing,
     "bge_m3": _build_bge_m3,
     "openai": _build_openai,
     "cohere": _build_cohere,
     "jina": _build_jina,
+    "doubao": _build_doubao,
 }
 
 
