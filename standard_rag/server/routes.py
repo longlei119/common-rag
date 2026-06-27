@@ -116,36 +116,23 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
 
     @app.get("/docs")
     def list_docs(tenant_id: str | None = None):
-        """列出所有文档（按 doc_id 聚合 chunks）。"""
-        chunks = _all_chunks(rag)
-        docs: dict[str, dict] = {}
-        for c in chunks:
-            if tenant_id and c.tenant_id != tenant_id:
-                continue
-            d = docs.setdefault(c.doc_id, {
-                "doc_id": c.doc_id, "tenant_id": c.tenant_id,
-                "chunk_count": 0, "section": c.section,
-                "access_groups": c.access_groups, "meta": c.meta,
-                "source": c.meta.get("source", c.doc_id),
-            })
-            d["chunk_count"] += 1
-        return {"docs": list(docs.values())}
+        """列出所有文档（从 SQLite 元数据查询）。"""
+        docs = rag.meta_store.list_docs(tenant_id)
+        # 补充 chunk_count
+        for d in docs:
+            d["chunk_count"] = rag.meta_store.count_chunks(d["doc_id"])
+        return {"docs": docs}
 
     @app.get("/docs/{doc_id}")
     def get_doc(doc_id: str):
-        """文档详情：元信息 + 所有 chunks。"""
-        chunks = [c for c in _all_chunks(rag) if c.doc_id == doc_id]
-        if not chunks:
+        """文档详情：元信息 + 所有 chunks（从 SQLite 查询）。"""
+        doc = rag.meta_store.get_doc(doc_id)
+        if not doc:
             raise HTTPException(status_code=404, detail=f"doc_id={doc_id} 不存在")
-        return {
-            "doc_id": doc_id,
-            "tenant_id": chunks[0].tenant_id,
-            "chunk_count": len(chunks),
-            "access_groups": chunks[0].access_groups,
-            "meta": chunks[0].meta,
-            "source": chunks[0].meta.get("source", doc_id),
-            "chunks": [_chunk_to_dict(c) for c in chunks],
-        }
+        chunks = rag.meta_store.list_chunks(doc_id)
+        doc["chunks"] = chunks
+        doc["chunk_count"] = len(chunks)
+        return doc
 
     @app.get("/metrics")
     def metrics():

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from standard_rag.agents.agentic import AgenticRAG, AgenticResult
 from standard_rag.config import Settings
 from standard_rag.core.interfaces import Embedder, KeywordStore, LLM, VectorStore
@@ -20,6 +22,7 @@ from standard_rag.ingest.pipeline import IngestPipeline, IngestResult
 from standard_rag.observability.metrics import MetricsCollector
 from standard_rag.observability.tracing import Tracer, get_tracer
 from standard_rag.retrieval.hybrid import HybridRetriever
+from standard_rag.stores.meta.sqlite import SQLiteMetaStore
 
 
 class RAGClient:
@@ -33,7 +36,7 @@ class RAGClient:
     ```
     """
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, meta_store_path: str | None = None) -> None:
         self.settings = settings or Settings()
         self.embedder: Embedder = build_embedder(self.settings)
         self.vector_store: VectorStore = build_vector_store(self.settings)
@@ -43,10 +46,14 @@ class RAGClient:
         self.metrics: MetricsCollector = MetricsCollector()
         self.tracer: Tracer = get_tracer()
         self.cache = build_cache_from_config(self.settings)
+        # 初始化 SQLite 元数据存储
+        db_path = meta_store_path or str(Path(self.settings.ingest.upload_dir).parent / "meta.db")
+        self.meta_store: SQLiteMetaStore = SQLiteMetaStore(db_path)
         self.ingest_pipeline: IngestPipeline = IngestPipeline(
             embedder=self.embedder,
             vector_store=self.vector_store,
             keyword_store=self.keyword_store,
+            meta_store=self.meta_store,
             chunk_size=self.settings.ingest.chunk_size,
             chunk_overlap=self.settings.ingest.chunk_overlap,
             incremental=self.incremental,
