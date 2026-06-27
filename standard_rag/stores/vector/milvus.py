@@ -106,14 +106,17 @@ class MilvusVectorStore(VectorStore):
     def search(self, query_vec: list[float], top_k: int,
                filters: dict | None = None) -> list[tuple[Chunk, float]]:
         expr = _build_expr(filters)
-        res = self._client.search(
-            collection_name=self.collection_name,
-            data=[query_vec],
-            limit=top_k,
-            filter=expr or "",
-            output_fields=["chunk_id", "doc_id", "tenant_id",
-                           "content", "section", "meta"],
-        )
+        try:
+            res = self._client.search(
+                collection_name=self.collection_name,
+                data=[query_vec],
+                limit=top_k,
+                filter=expr or "",
+                output_fields=["chunk_id", "doc_id", "tenant_id",
+                               "content", "section", "meta"],
+            )
+        except Exception:
+            return []
         out: list[tuple[Chunk, float]] = []
         if not res:
             return out

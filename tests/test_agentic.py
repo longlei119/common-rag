@@ -49,6 +49,16 @@ def test_grader_best_score_across_results():
     assert r.label == "relevant"
 
 
+def test_grader_matches_chinese_entity_inside_question():
+    g = Grader()
+    r = g.grade(
+        query="邓紫棋是谁",
+        results=[_result("d1", "邓紫棋（G.E.M.），中国香港著名年轻唱作歌手。")],
+    )
+    assert r.label == "relevant"
+    assert r.score > 0.0
+
+
 # ---- AdaptiveRouter ----
 
 def test_router_short_simple_query_stays_advanced():

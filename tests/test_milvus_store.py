@@ -82,6 +82,7 @@ class _FakeClient:
         self.calls: list[tuple] = []
         self._data: dict[str, dict] = {}  # chunk_id -> entity
         self._has_collection = False
+        self.raise_on_search = False
 
     def has_collection(self, name):
         return self._has_collection
@@ -106,6 +107,8 @@ class _FakeClient:
 
     def search(self, *, collection_name, data, limit, filter="", output_fields=None):
         self.calls.append(("search", filter, limit))
+        if self.raise_on_search:
+            raise RuntimeError("milvus search failed")
         # 返回 top results（按 chunk_id 顺序）
         hits = []
         for cid, entity in list(self._data.items())[:limit]:
@@ -169,6 +172,17 @@ def test_milvus_search_with_filters(monkeypatch):
     # 验证 filter 表达式被传给 client
     search_calls = [c for c in fake.calls if c[0] == "search"]
     assert any('tenant_id == "t1"' in c[1] for c in search_calls)
+
+
+def test_milvus_search_error_returns_empty(monkeypatch):
+    from standard_rag.stores.vector import milvus as mod
+    fake = _FakeClient()
+    fake.raise_on_search = True
+    monkeypatch.setattr(mod, "_MilvusClient", lambda **kw: fake)
+    monkeypatch.setattr(mod, "_PYMILVUS_AVAILABLE", True)
+    store = mod.MilvusVectorStore(uri="localhost:19530", dim=8)
+
+    assert store.search([0.1] * 8, top_k=5, filters={"tenant_id": "default"}) == []
 
 
 def test_milvus_delete_by_doc(monkeypatch):

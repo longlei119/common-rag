@@ -187,6 +187,8 @@ def test_static_index_html_exists():
     assert "function fmtNumber" in html
     assert "await readError(r)" in html
     assert "data.confidence.toFixed" not in html
+    assert "if (hash === 'retrieve') loadRuntimeDefaults()" in html
+    assert "$('ret-tenant').value = c.tenant.default || 'default'" in html
 
 
 def test_routes_and_admin_modules_importable():

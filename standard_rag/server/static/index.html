@@ -491,6 +491,7 @@ function route(){
   if (hash === 'dashboard') loadDashboard();
   if (hash === 'config') loadConfig();
   if (hash === 'ingest') refreshDocs();
+  if (hash === 'retrieve') loadRuntimeDefaults();
   if (hash === 'evaluate') {}
   if (hash === 'monitor') loadMetrics();
 }
@@ -529,6 +530,13 @@ async function loadDashboard(){
 }
 
 // ===== 配置管理 =====
+async function loadRuntimeDefaults(){
+  const r = await fetch(API + '/admin/config');
+  if (!r.ok) return;
+  const c = await r.json();
+  $('side-tenant').textContent = c.tenant.default;
+  $('ret-tenant').value = c.tenant.default || 'default';
+}
 async function loadConfig(){
   const r = await fetch(API + '/admin/config');
   const c = await r.json();
@@ -559,6 +567,7 @@ async function loadConfig(){
   $('rt-mmr-lambda').value = c.retrieval.mmr_lambda;
   $('rt-use-mmr').checked = c.retrieval.use_mmr;
   $('side-tenant').textContent = c.tenant.default;
+  $('ret-tenant').value = c.tenant.default || 'default';
   const y = await fetch(API + '/admin/config.yaml');
   $('cfg-yaml').textContent = await y.text();
 }

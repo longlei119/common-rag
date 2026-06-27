@@ -10,8 +10,21 @@ from dataclasses import dataclass
 
 from standard_rag.core.types import RetrievalResult
 
-_TOKEN = re.compile(r"\w+|[一-鿿]")
+_LATIN_TOKEN = re.compile(r"[a-z0-9_]+")
+_CJK_TEXT = re.compile(r"[\u4e00-\u9fff]+")
 _LABELS = ("relevant", "ambiguous", "irrelevant")
+
+
+def _tokens(text: str) -> set[str]:
+    """提取中英文混合 token；中文补充字符和 2/3-gram 以支持实体名匹配。"""
+    text = text.lower()
+    tokens = set(_LATIN_TOKEN.findall(text))
+    for match in _CJK_TEXT.findall(text):
+        tokens.update(match)
+        tokens.update(match[i:i + 1] for i in range(len(match)))
+        tokens.update(match[i:i + 2] for i in range(max(len(match) - 1, 0)))
+        tokens.update(match[i:i + 3] for i in range(max(len(match) - 2, 0)))
+    return {t for t in tokens if t}
 
 
 @dataclass
@@ -31,14 +44,14 @@ class Grader:
     def grade(self, query: str, results: list[RetrievalResult]) -> GradeResult:
         if not results:
             return GradeResult(label="irrelevant", score=0.0, best_doc_id=None)
-        q_tokens = set(_TOKEN.findall(query.lower()))
+        q_tokens = _tokens(query)
         if not q_tokens:
             return GradeResult(label="irrelevant", score=0.0, best_doc_id=results[0].chunk.doc_id)
 
         best_score = 0.0
         best_doc_id = results[0].chunk.doc_id
         for r in results:
-            d_tokens = set(_TOKEN.findall(r.chunk.content.lower()))
+            d_tokens = _tokens(r.chunk.content)
             if not d_tokens:
                 continue
             overlap = len(q_tokens & d_tokens) / len(q_tokens)
