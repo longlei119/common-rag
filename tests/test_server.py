@@ -214,6 +214,8 @@ def test_static_index_html_exists():
     assert "if (hash === 'retrieve') loadRuntimeDefaults()" in html
     assert "$('ret-tenant').value = c.tenant.default || 'default'" in html
     assert 'id="ret-use-mmr"' in html
+    assert "MMR 慢速去冗余" in html
+    assert "$('ret-use-mmr').checked = false" in html
     assert "use_mmr: $('ret-use-mmr').checked" in html
 
 

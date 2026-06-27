@@ -327,13 +327,13 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
     <div class="card">
       <div class="search-box">
         <input class="search-input" id="ret-query" placeholder="输入查询，例如：什么是 RAG?" value="什么是 RAG?"/>
-        <select class="search-mode" id="ret-mode"><option value="auto">auto</option><option value="advanced">advanced</option><option value="agentic">agentic</option></select>
+        <select class="search-mode" id="ret-mode"><option value="advanced">advanced</option><option value="auto">auto</option><option value="agentic">agentic</option></select>
       </div>
       <div class="form-row">
         <label>租户</label><input id="ret-tenant" value="default" style="min-width:120px"/>
         <label>Top-K</label><input id="ret-topk" type="number" value="10" style="min-width:80px"/>
         <label>用户组</label><input id="ret-groups" placeholder="逗号分隔" style="min-width:140px"/>
-        <label><input id="ret-use-mmr" type="checkbox"/> MMR 去冗余</label>
+        <label class="check" title="开启后会对候选正文再次 embedding，适合去重但会显著变慢"><input id="ret-use-mmr" type="checkbox"/> MMR 慢速去冗余</label>
       </div>
     </div>
     <div class="grid-debug">
@@ -537,7 +537,7 @@ async function loadRuntimeDefaults(){
   const c = await r.json();
   $('side-tenant').textContent = c.tenant.default;
   $('ret-tenant').value = c.tenant.default || 'default';
-  $('ret-use-mmr').checked = !!c.retrieval.use_mmr;
+  $('ret-use-mmr').checked = false;
 }
 async function loadConfig(){
   const r = await fetch(API + '/admin/config');
@@ -570,7 +570,7 @@ async function loadConfig(){
   $('rt-use-mmr').checked = c.retrieval.use_mmr;
   $('side-tenant').textContent = c.tenant.default;
   $('ret-tenant').value = c.tenant.default || 'default';
-  $('ret-use-mmr').checked = !!c.retrieval.use_mmr;
+  $('ret-use-mmr').checked = false;
   const y = await fetch(API + '/admin/config.yaml');
   $('cfg-yaml').textContent = await y.text();
 }
@@ -799,7 +799,8 @@ async function runRetrieve(){
   const data = await r.json();
   const results = data.results || [];
   $('ret-trace-meta').textContent = `${dt} ms · ${results.length} hits`;
-  $('ret-trace').innerHTML = `<li><div class="trace-step">检索</div><div class="trace-body">HybridRetriever（BM25 + Dense + RRF + MMR）· 召回 ${results.length} chunks</div></li>`;
+  const pipeline = `HybridRetriever（BM25 + Dense + RRF${body.use_mmr ? ' + MMR' : ''}）`;
+  $('ret-trace').innerHTML = `<li><div class="trace-step">检索</div><div class="trace-body">${pipeline} · 召回 ${results.length} chunks</div></li>`;
   $('ret-hits-meta').textContent = `${results.length} hits`;
   $('ret-chunks').innerHTML = results.length ? results.map((r,i) => `
     <li>
