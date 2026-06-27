@@ -76,7 +76,7 @@ class ReActAgent:
                 query=refined, tenant_id=query.tenant_id,
                 top_k=query.top_k, kb_ids=query.kb_ids,
                 user_groups=query.user_groups, filters=query.filters,
-                mode="advanced",
+                mode="advanced", use_mmr=query.use_mmr,
             ))
             state.context.extend(results)
             # ② Observe: grade

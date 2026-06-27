@@ -47,7 +47,7 @@ class AgenticRAG:
         first_results = self.retriever.retrieve(Query(
             query=query.query, tenant_id=query.tenant_id, top_k=query.top_k,
             kb_ids=query.kb_ids, user_groups=query.user_groups,
-            filters=query.filters, mode="advanced",
+            filters=query.filters, mode="advanced", use_mmr=query.use_mmr,
         ))
 
         # ② Router 决策

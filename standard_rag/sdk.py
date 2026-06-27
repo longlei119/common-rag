@@ -104,6 +104,7 @@ class RAGClient:
         kb_ids: list[str] | None = None,
         user_groups: list[str] | None = None,
         filters: dict | None = None,
+        use_mmr: bool | None = None,
     ) -> list[RetrievalResult]:
         q = Query(
             query=query,
@@ -112,6 +113,7 @@ class RAGClient:
             kb_ids=kb_ids or [],
             user_groups=user_groups or [],
             filters=filters or {},
+            use_mmr=use_mmr,
         )
         import time as _t
         t0 = _t.perf_counter()
@@ -134,6 +136,7 @@ class RAGClient:
         kb_ids: list[str] | None = None,
         user_groups: list[str] | None = None,
         mode: str = "auto",
+        use_mmr: bool | None = None,
         return_trace: bool = False,
     ):
         """生成答案。mode: auto | advanced | agentic。
@@ -149,6 +152,7 @@ class RAGClient:
             kb_ids=kb_ids or [],
             user_groups=user_groups or [],
             mode=mode,
+            use_mmr=use_mmr,
         )
         result = self.agentic.run(q)
         self.metrics.record_query(

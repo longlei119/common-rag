@@ -33,6 +33,7 @@ class RetrieveRequest(BaseModel):
     kb_ids: list[str] | None = None
     user_groups: list[str] | None = None
     filters: dict | None = None
+    use_mmr: bool | None = None
 
 
 class AnswerRequest(BaseModel):
@@ -42,6 +43,7 @@ class AnswerRequest(BaseModel):
     kb_ids: list[str] | None = None
     user_groups: list[str] | None = None
     mode: str = "auto"
+    use_mmr: bool | None = None
 
 
 def register_routes(app: FastAPI, rag: RAGClient) -> None:
@@ -87,6 +89,7 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         results = rag.retrieve(
             req.query, tenant_id=req.tenant_id, top_k=req.top_k,
             kb_ids=req.kb_ids, user_groups=req.user_groups, filters=req.filters,
+            use_mmr=req.use_mmr,
         )
         return {"results": [_result_to_dict(r) for r in results]}
 
@@ -100,7 +103,7 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         ans, result = rag.answer(
             req.query, tenant_id=req.tenant_id, top_k=req.top_k,
             kb_ids=req.kb_ids, user_groups=req.user_groups,
-            mode=req.mode, return_trace=True,
+            mode=req.mode, use_mmr=req.use_mmr, return_trace=True,
         )
         return {
             "answer": ans, "mode": result.mode,

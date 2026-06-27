@@ -54,6 +54,30 @@ def test_ingest_and_retrieve():
     assert "RAG" in data["results"][0]["content"]
 
 
+def test_retrieve_request_can_disable_mmr():
+    app = _client()
+    client = TestClient(app)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write("# RAG\nRAG 是检索增强生成。")
+        path = f.name
+    client.post("/ingest", json={"source": path, "tenant_id": "t1"})
+
+    seen: list[bool | None] = []
+    original = app.state.rag.retriever.retrieve
+
+    def wrapped(query):
+        seen.append(query.use_mmr)
+        return original(query)
+
+    app.state.rag.retriever.retrieve = wrapped
+    r = client.post("/retrieve", json={
+        "query": "什么是 RAG", "tenant_id": "t1", "top_k": 5, "use_mmr": False,
+    })
+
+    assert r.status_code == 200
+    assert seen == [False]
+
+
 def test_answer():
     app = _client()
     client = TestClient(app)
@@ -189,6 +213,8 @@ def test_static_index_html_exists():
     assert "data.confidence.toFixed" not in html
     assert "if (hash === 'retrieve') loadRuntimeDefaults()" in html
     assert "$('ret-tenant').value = c.tenant.default || 'default'" in html
+    assert 'id="ret-use-mmr"' in html
+    assert "use_mmr: $('ret-use-mmr').checked" in html
 
 
 def test_routes_and_admin_modules_importable():

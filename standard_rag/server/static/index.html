@@ -333,6 +333,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         <label>租户</label><input id="ret-tenant" value="default" style="min-width:120px"/>
         <label>Top-K</label><input id="ret-topk" type="number" value="10" style="min-width:80px"/>
         <label>用户组</label><input id="ret-groups" placeholder="逗号分隔" style="min-width:140px"/>
+        <label><input id="ret-use-mmr" type="checkbox"/> MMR 去冗余</label>
       </div>
     </div>
     <div class="grid-debug">
@@ -536,6 +537,7 @@ async function loadRuntimeDefaults(){
   const c = await r.json();
   $('side-tenant').textContent = c.tenant.default;
   $('ret-tenant').value = c.tenant.default || 'default';
+  $('ret-use-mmr').checked = !!c.retrieval.use_mmr;
 }
 async function loadConfig(){
   const r = await fetch(API + '/admin/config');
@@ -568,6 +570,7 @@ async function loadConfig(){
   $('rt-use-mmr').checked = c.retrieval.use_mmr;
   $('side-tenant').textContent = c.tenant.default;
   $('ret-tenant').value = c.tenant.default || 'default';
+  $('ret-use-mmr').checked = !!c.retrieval.use_mmr;
   const y = await fetch(API + '/admin/config.yaml');
   $('cfg-yaml').textContent = await y.text();
 }
@@ -788,6 +791,7 @@ async function runRetrieve(){
     tenant_id: $('ret-tenant').value || 'default',
     top_k: +$('ret-topk').value || 10,
     user_groups: ($('ret-groups').value||'').split(',').map(s=>s.trim()).filter(Boolean),
+    use_mmr: $('ret-use-mmr').checked,
   };
   const r = await fetch(API + '/retrieve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   const dt = (performance.now() - t0).toFixed(0);
@@ -819,6 +823,7 @@ async function runAnswer(){
     top_k: +$('ret-topk').value || 10,
     user_groups: ($('ret-groups').value||'').split(',').map(s=>s.trim()).filter(Boolean),
     mode: $('ret-mode').value,
+    use_mmr: $('ret-use-mmr').checked,
   };
   const r = await fetch(API + '/answer', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   const dt = (performance.now() - t0).toFixed(0);

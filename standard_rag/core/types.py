@@ -46,6 +46,7 @@ class Query:
     user_groups: list[str] = field(default_factory=list)
     mode: str = "auto"                # auto | advanced | agentic
     kb_ids: list[str] = field(default_factory=list)
+    use_mmr: bool | None = None       # None 表示使用全局配置；True/False 表示请求级覆盖
 
 
 @dataclass
