@@ -459,6 +459,18 @@ let recentQueries = [];
 
 function $(id){return document.getElementById(id);}
 function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function fmtNumber(v, digits=3, fallback='—'){
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toFixed(digits) : fallback;
+}
+async function readError(r){
+  try {
+    const data = await r.json();
+    return data.detail || JSON.stringify(data);
+  } catch (_) {
+    return await r.text();
+  }
+}
 function toast(msg, level){
   const t = $('toast');
   t.textContent = msg;
@@ -770,7 +782,7 @@ async function runRetrieve(){
   };
   const r = await fetch(API + '/retrieve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   const dt = (performance.now() - t0).toFixed(0);
-  if (!r.ok) { toast('检索失败: ' + (await r.text()), 'bad'); return; }
+  if (!r.ok) { toast('检索失败: ' + (await readError(r)), 'bad'); return; }
   const data = await r.json();
   const results = data.results || [];
   $('ret-trace-meta').textContent = `${dt} ms · ${results.length} hits`;
@@ -780,7 +792,7 @@ async function runRetrieve(){
     <li>
       <div class="ch-head">
         <span class="ch-rank">${i+1}</span>
-        <span class="ch-score">${r.score.toFixed(3)}</span>
+        <span class="ch-score">${fmtNumber(r.score)}</span>
         <span class="ch-src">${esc(r.doc_id)} · ${esc(r.section||'')}</span>
       </div>
       <div class="ch-body">${esc(r.content.slice(0, 200))}${r.content.length>200?'...':''}</div>
@@ -801,19 +813,20 @@ async function runAnswer(){
   };
   const r = await fetch(API + '/answer', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   const dt = (performance.now() - t0).toFixed(0);
-  if (!r.ok) { toast('问答失败: ' + (await r.text()), 'bad'); return; }
+  if (!r.ok) { toast('问答失败: ' + (await readError(r)), 'bad'); return; }
   const data = await r.json();
-  $('ret-trace-meta').textContent = `${data.mode} · ${dt} ms · 置信 ${data.confidence.toFixed(3)}`;
+  const confidence = fmtNumber(data.confidence);
+  $('ret-trace-meta').textContent = `${data.mode || 'unknown'} · ${dt} ms · 置信 ${confidence}`;
   $('ret-trace').innerHTML = (data.trace||[]).map(t => `<li><div class="trace-step">${esc(t.step||'')}</div><div class="ch-body">${esc(JSON.stringify(t, null, 2))}</div></li>`).join('');
   $('ret-hits-meta').textContent = `${(data.results||[]).length} hits`;
   $('ret-chunks').innerHTML = (data.results||[]).length ? data.results.map((r,i) => `
     <li>
-      <div class="ch-head"><span class="ch-rank">${i+1}</span><span class="ch-score">${r.score.toFixed(3)}</span><span class="ch-src">${esc(r.doc_id)} · ${esc(r.section||'')}</span></div>
+      <div class="ch-head"><span class="ch-rank">${i+1}</span><span class="ch-score">${fmtNumber(r.score)}</span><span class="ch-src">${esc(r.doc_id)} · ${esc(r.section||'')}</span></div>
       <div class="ch-body">${esc((r.content||'').slice(0,200))}</div>
     </li>`).join('') : '<li class="empty">无召回</li>';
   $('ret-answer').textContent = data.answer || '(空)';
-  $('ret-ans-meta').textContent = `mode=${data.mode} · confidence=${data.confidence.toFixed(3)}`;
-  recentQueries.push({ query: body.query, mode: data.mode, latency_ms: dt, confidence: data.confidence.toFixed(2) });
+  $('ret-ans-meta').textContent = `mode=${data.mode || 'unknown'} · confidence=${confidence}`;
+  recentQueries.push({ query: body.query, mode: data.mode || 'unknown', latency_ms: dt, confidence: fmtNumber(data.confidence, 2) });
 }
 
 // ===== 评估中心 =====

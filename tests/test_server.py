@@ -184,6 +184,9 @@ def test_static_index_html_exists():
     html = static_path.read_text(encoding="utf-8")
     assert "<!doctype html>" in html.lower()
     assert "page-monitor" in html  # 六页布局标识
+    assert "function fmtNumber" in html
+    assert "await readError(r)" in html
+    assert "data.confidence.toFixed" not in html
 
 
 def test_routes_and_admin_modules_importable():
