@@ -150,7 +150,7 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         """最近的 trace spans。"""
         return {"spans": rag.tracer.to_dict()}
 
-    @app.post("/admin/eval")
+    @app.get("/admin/eval")
     def run_eval(benchmark: str = "mini", top_k: int = 10):
         """跑 benchmark 评估，返回指标报告。支持 mini / mteb_zh / dureader / beir。"""
         bm = build_benchmark(benchmark)
@@ -179,6 +179,135 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         )
         report = runner.run()
         return report.to_dict()
+
+    @app.get("/admin/golden")
+    def list_golden(benchmark: str = "dureader", page: int = 1, page_size: int = 20):
+        """列出测试集 golden dataset（queries + qrels）。
+
+        Args:
+            benchmark: 数据集名称
+            page: 页码
+            page_size: 每页数量
+
+        Returns:
+            {
+                "total": 总数,
+                "page": 当前页,
+                "page_size": 每页数量,
+                "samples": [
+                    {
+                        "query_id": "xxx",
+                        "query": "问题内容",
+                        "positive_doc_ids": ["doc1", "doc2"],
+                        "positive_docs_available": True/False  # 相关文档是否已灌入
+                    }
+                ]
+            }
+        """
+        bm = build_benchmark(benchmark)
+        if bm is None:
+            raise HTTPException(status_code=400, detail=f"未知 benchmark '{benchmark}'")
+
+        try:
+            corpus, queries, qrels = bm.load()
+        except NotImplementedError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+        # 检查已灌入的文档
+        ingested_doc_ids = set()
+        for d in rag.meta_store.list_docs()["docs"]:
+            ingested_doc_ids.add(d["doc_id"])
+
+        # 构建 samples
+        all_samples = []
+        for qid, q in queries.items():
+            pos_doc_ids = qrels.get(qid, [])
+            if pos_doc_ids:
+                # 检查相关文档是否已灌入
+                available = any(doc_id in ingested_doc_ids for doc_id in pos_doc_ids)
+                all_samples.append({
+                    "query_id": qid,
+                    "query": q,
+                    "positive_doc_ids": pos_doc_ids,
+                    "positive_docs_available": available,
+                    "positive_docs_count": len(pos_doc_ids),
+                })
+
+        # 分页
+        total = len(all_samples)
+        start = (page - 1) * page_size
+        end = min(start + page_size, total)
+        samples = all_samples[start:end]
+
+        return {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": (total + page_size - 1) // page_size,
+            "available_count": sum(1 for s in all_samples if s["positive_docs_available"]),
+            "samples": samples,
+        }
+
+    @app.get("/admin/golden/{query_id}")
+    def get_golden_sample(query_id: str, benchmark: str = "dureader"):
+        """获取单个测试样本详情，包括检索结果对比。
+
+        Returns:
+            {
+                "query_id": "xxx",
+                "query": "问题",
+                "positive_doc_ids": ["doc1", ...],
+                "positive_docs": [{"doc_id": "xxx", "content": "..."}],
+                "retrieved_results": [...]  # 实际检索结果
+            }
+        """
+        bm = build_benchmark(benchmark)
+        if bm is None:
+            raise HTTPException(status_code=400, detail=f"未知 benchmark '{benchmark}'")
+
+        try:
+            corpus, queries, qrels = bm.load()
+        except NotImplementedError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+        if query_id not in queries:
+            raise HTTPException(status_code=404, detail=f"query_id={query_id} 不存在")
+
+        query_text = queries[query_id]
+        pos_doc_ids = qrels.get(query_id, [])
+
+        # 相关文档内容
+        positive_docs = []
+        for doc_id in pos_doc_ids:
+            if doc_id in corpus:
+                positive_docs.append({
+                    "doc_id": doc_id,
+                    "content": corpus[doc_id][:500] + "..." if len(corpus[doc_id]) > 500 else corpus[doc_id],
+                })
+
+        # 执行检索
+        try:
+            results = rag.retrieve(query_text, tenant_id="dureader", top_k=10)
+            retrieved = [
+                {
+                    "doc_id": r.chunk.doc_id,
+                    "score": r.score,
+                    "content": r.chunk.content[:200] + "..." if len(r.chunk.content) > 200 else r.chunk.content,
+                    "is_positive": r.chunk.doc_id in pos_doc_ids,
+                }
+                for r in results
+            ]
+        except Exception as e:
+            retrieved = []
+
+        return {
+            "query_id": query_id,
+            "query": query_text,
+            "positive_doc_ids": pos_doc_ids,
+            "positive_docs": positive_docs,
+            "retrieved_results": retrieved,
+            "recall": len([r for r in retrieved if r["is_positive"]]) / len(pos_doc_ids) if pos_doc_ids else 0,
+        }
 
 
 def _result_to_dict(r) -> dict:

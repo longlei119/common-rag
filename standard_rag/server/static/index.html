@@ -303,7 +303,14 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>文档列表</h3></div>
+      <div class="card-head"><h3>文档列表</h3><span id="docs-pagination" class="hint">—</span></div>
+      <div id="docs-pager" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <button class="btn" id="docs-prev" onclick="docsPrev()">上一页</button>
+        <span id="docs-page-info" style="font-size:12px;color:var(--muted)">第 1 页</span>
+        <button class="btn" id="docs-next" onclick="docsNext()">下一页</button>
+        <input id="docs-page-size" type="number" value="20" min="5" max="100" style="width:60px" onchange="refreshDocs()"/>
+        <span style="font-size:11px;color:var(--muted)">条/页</span>
+      </div>
       <table class="table">
         <thead><tr><th>doc_id</th><th>来源</th><th>租户</th><th>Chunks</th><th>操作</th></tr></thead>
         <tbody id="ingest-docs"><tr><td colspan="5" class="empty">加载中...</td></tr></tbody>
@@ -348,31 +355,35 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   <section class="page" id="page-evaluate">
     <header class="page-head">
       <h1>评估中心</h1>
-      <div class="actions"><button class="btn primary" onclick="runEval()">运行评估</button></div>
+      <div class="actions"><button class="btn primary" onclick="runEval('dureader')">运行评估</button><button class="btn ghost" onclick="loadGolden()">加载测试集</button></div>
     </header>
     <div class="card">
-      <div class="card-head"><h3>内置 Benchmark</h3><span class="hint">mini：内置 6 文档 5 查询，无需下载</span></div>
+      <div class="card-head"><h3>内置 Benchmark</h3><span class="hint">DuReader：中文检索基准，10万文档+2000查询</span></div>
       <table class="table">
         <thead><tr><th>数据集</th><th>语言</th><th>规模</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
+          <tr><td>DuReader</td><td>ZH</td><td>100K docs / 2000 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader')">查看测试集</button> <button class="link" onclick="runEval('dureader')">评估</button></td></tr>
           <tr><td>mini</td><td>ZH</td><td>6 docs / 5 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="runEval('mini')">评估</button></td></tr>
-          <tr><td>BEIR / SciFact</td><td>EN</td><td>5.4K</td><td><span class="tag">需下载（v2）</span></td><td><button class="link" disabled>暂未接入</button></td></tr>
-          <tr><td>custom (golden.jsonl)</td><td>—</td><td>自定义</td><td><span class="tag">需 CLI</span></td><td><button class="link" disabled>暂未接入</button></td></tr>
         </tbody>
       </table>
     </div>
     <div class="card">
-      <div class="card-head"><h3>评估结果 · mini</h3><span id="eval-meta" class="hint">尚未运行</span></div>
+      <div class="card-head"><h3>测试集数据（Golden Dataset）</h3><span id="golden-meta" class="hint">—</span></div>
+      <div id="golden-pager" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <button class="btn" id="golden-prev" onclick="goldenPrev()">上一页</button>
+        <span id="golden-page-info" style="font-size:12px;color:var(--muted)">第 1 页</span>
+        <button class="btn" id="golden-next" onclick="goldenNext()">下一页</button>
+      </div>
       <table class="table">
-        <thead><tr><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50 (ms)</th><th>P95 (ms)</th></tr></thead>
-        <tbody id="eval-result"><tr><td colspan="7" class="empty">尚未运行</td></tr></tbody>
+        <thead><tr><th>query_id</th><th>查询问题</th><th>相关文档数</th><th>文档可用</th><th>操作</th></tr></thead>
+        <tbody id="golden-samples"><tr><td colspan="5" class="empty">点击"加载测试集"</td></tr></tbody>
       </table>
     </div>
     <div class="card">
-      <div class="card-head"><h3>每条样本</h3></div>
-      <table class="table small">
-        <thead><tr><th>query_id</th><th>query</th><th>latency_ms</th><th>Recall@5</th><th>Recall@10</th><th>命中 doc_ids</th></tr></thead>
-        <tbody id="eval-samples"><tr><td colspan="6" class="empty">尚未运行</td></tr></tbody>
+      <div class="card-head"><h3>评估结果</h3><span id="eval-meta" class="hint">尚未运行</span></div>
+      <table class="table">
+        <thead><tr><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50 (ms)</th><th>P95 (ms)</th></tr></thead>
+        <tbody id="eval-result"><tr><td colspan="7" class="empty">尚未运行</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -571,6 +582,10 @@ function exportYaml(){
 }
 
 // ===== 文档入库 =====
+let docsPage = 1;
+let docsTotal = 0;
+let docsTotalPages = 0;
+
 const dropzone = $('dropzone');
 const fileInput = $('file-input');
 dropzone.addEventListener('click', () => fileInput.click());
@@ -638,9 +653,19 @@ async function ingestSource(){
   }
 }
 async function refreshDocs(){
-  const r = await fetch(API + '/docs');
+  const pageSize = +$('docs-page-size').value || 20;
+  const r = await fetch(API + '/docs?page=' + docsPage + '&page_size=' + pageSize);
   const data = await r.json();
   const docs = data.docs || [];
+  docsTotal = data.total || 0;
+  docsTotalPages = data.total_pages || 1;
+
+  // 更新分页信息
+  $('docs-pagination').textContent = `共 ${docsTotal} 条`;
+  $('docs-page-info').textContent = `第 ${docsPage} / ${docsTotalPages} 页`;
+  $('docs-prev').disabled = docsPage <= 1;
+  $('docs-next').disabled = docsPage >= docsTotalPages;
+
   if (!docs.length) {
     $('ingest-docs').innerHTML = '<tr><td colspan="5" class="empty">暂无文档</td></tr>';
     return;
@@ -653,6 +678,12 @@ async function refreshDocs(){
       <td>${d.chunk_count}</td>
       <td><button class="link" onclick="openDocDrawer('${esc(d.doc_id)}')">详情</button> <button class="link" onclick="deleteDoc('${esc(d.doc_id)}')">删除</button></td>
     </tr>`).join('');
+}
+function docsPrev(){
+  if (docsPage > 1) { docsPage--; refreshDocs(); }
+}
+function docsNext(){
+  if (docsPage < docsTotalPages) { docsPage++; refreshDocs(); }
 }
 async function deleteDoc(docId){
   if (!confirm(`确认删除 ${docId}？`)) return;
@@ -816,6 +847,75 @@ async function runEval(benchmark){
       <td>${esc((s.hit_doc_ids||[]).join(', '))}</td>
     </tr>`).join('');
   toast(`评估完成：Recall@10=${d.recall_at_10}`);
+}
+
+// ===== Golden Dataset =====
+let goldenPage = 1;
+let goldenTotalPages = 1;
+let goldenBenchmark = 'dureader';
+
+async function loadGolden(benchmark){
+  benchmark = benchmark || goldenBenchmark;
+  goldenBenchmark = benchmark;
+  goldenPage = 1;
+  await refreshGolden();
+}
+
+async function refreshGolden(){
+  const pageSize = 20;
+  const r = await fetch(API + '/admin/golden?benchmark=' + goldenBenchmark + '&page=' + goldenPage + '&page_size=' + pageSize);
+  if (!r.ok) { toast('加载失败: ' + (await r.text()), 'bad'); return; }
+  const data = await r.json();
+
+  goldenTotalPages = data.total_pages || 1;
+  $('golden-meta').textContent = `共 ${data.total} 条 · 可用 ${data.available_count} 条`;
+  $('golden-page-info').textContent = `第 ${goldenPage} / ${goldenTotalPages} 页`;
+  $('golden-prev').disabled = goldenPage <= 1;
+  $('golden-next').disabled = goldenPage >= goldenTotalPages;
+
+  const samples = data.samples || [];
+  if (!samples.length) {
+    $('golden-samples').innerHTML = '<tr><td colspan="5" class="empty">暂无数据</td></tr>';
+    return;
+  }
+  $('golden-samples').innerHTML = samples.map(s => `
+    <tr>
+      <td style="font-size:11px;font-family:monospace">${esc(s.query_id)}</td>
+      <td>${esc(s.query.slice(0,50))}${s.query.length>50?'...':''}</td>
+      <td>${s.positive_docs_count}</td>
+      <td>${s.positive_docs_available ? '<span class="tag ok">可用</span>' : '<span class="tag warn">不可用</span>'}</td>
+      <td><button class="link" onclick="viewGoldenSample('${esc(s.query_id)}')">详情</button></td>
+    </tr>`).join('');
+}
+
+function goldenPrev(){
+  if (goldenPage > 1) { goldenPage--; refreshGolden(); }
+}
+function goldenNext(){
+  if (goldenPage < goldenTotalPages) { goldenPage++; refreshGolden(); }
+}
+
+async function viewGoldenSample(queryId){
+  const r = await fetch(API + '/admin/golden/' + encodeURIComponent(queryId) + '?benchmark=' + goldenBenchmark);
+  if (!r.ok) { toast('加载失败: ' + (await r.text()), 'bad'); return; }
+  const data = await r.json();
+
+  // 显示详情
+  const details = `
+【查询】${data.query}
+
+【相关文档】${data.positive_doc_ids.join(', ')}
+
+【检索结果】Recall: ${(data.recall * 100).toFixed(1)}%
+${(data.retrieved_results||[]).map((r,i) => `${i+1}. ${r.is_positive ? '✓' : '✗'} ${r.doc_id} (${r.score.toFixed(3)})`).join('\n')}
+  `;
+  toast(details.substring(0, 200), 'warn');
+
+  // 也可以跳转到检索调试页面
+  $('ret-query').value = data.query;
+  $('ret-tenant').value = 'dureader';
+  goto('retrieve');
+}
 }
 
 // ===== 监控 =====
