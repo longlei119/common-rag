@@ -81,6 +81,8 @@ def ingest_dureader(
     for i, doc in enumerate(docs):
         doc_id = doc.get("_id") or doc.get("id")
         text = doc.get("text", "")
+        # 使用 title 字段，如果没有则用 text 前 50 字作为标题
+        title = doc.get("title", "") or text[:50].strip() + "..."
 
         if not doc_id or not text:
             continue
@@ -95,7 +97,11 @@ def ingest_dureader(
             mime="text/plain",
             content=text,
             tenant_id="dureader",
-            meta={"source": f"dureader://{doc_id}", "title": doc_id[:20]},
+            meta={
+                "source": f"dureader://{doc_id}",
+                "title": title,
+                "doc_name": title,  # 用于 UI 显示
+            },
         )
 
         batch_docs.append(document)

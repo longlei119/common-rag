@@ -1,0 +1,18 @@
+{
+  "source_file": "data\\dureader_corpus.json",
+  "total_docs": 100001,
+  "num_chunks": 10,
+  "chunk_size": 10001,
+  "chunk_files": [
+    "data\\dureader_split\\corpus_000.json",
+    "data\\dureader_split\\corpus_001.json",
+    "data\\dureader_split\\corpus_002.json",
+    "data\\dureader_split\\corpus_003.json",
+    "data\\dureader_split\\corpus_004.json",
+    "data\\dureader_split\\corpus_005.json",
+    "data\\dureader_split\\corpus_006.json",
+    "data\\dureader_split\\corpus_007.json",
+    "data\\dureader_split\\corpus_008.json",
+    "data\\dureader_split\\corpus_009.json"
+  ]
+}

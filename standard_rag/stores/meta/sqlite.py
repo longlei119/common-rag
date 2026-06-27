@@ -37,6 +37,7 @@ class SQLiteMetaStore:
             CREATE TABLE IF NOT EXISTS docs (
                 doc_id TEXT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
+                doc_name TEXT,
                 source TEXT,
                 mime TEXT,
                 hash TEXT,
@@ -64,17 +65,24 @@ class SQLiteMetaStore:
             CREATE INDEX IF NOT EXISTS idx_docs_tenant ON docs(tenant_id);
             """
         )
+        # 兼容旧数据库：如果缺少 doc_name 列，自动添加
+        try:
+            conn.execute("ALTER TABLE docs ADD COLUMN doc_name TEXT")
+        except sqlite3.OperationalError:
+            pass  # 列已存在
         conn.commit()
 
     # ---- 文档 ----
     def upsert_doc(self, doc: Document) -> None:
         conn = self._conn()
+        doc_name = doc.meta.get("doc_name") or doc.meta.get("title") or doc.doc_id[:20]
         conn.execute(
             """
-            INSERT INTO docs (doc_id, tenant_id, source, mime, access_groups, meta)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO docs (doc_id, tenant_id, doc_name, source, mime, access_groups, meta)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(doc_id) DO UPDATE SET
                 tenant_id=excluded.tenant_id,
+                doc_name=excluded.doc_name,
                 source=excluded.source,
                 mime=excluded.mime,
                 access_groups=excluded.access_groups,
@@ -82,7 +90,7 @@ class SQLiteMetaStore:
                 updated_at=CURRENT_TIMESTAMP
             """,
             (
-                doc.doc_id, doc.tenant_id, doc.source, doc.mime,
+                doc.doc_id, doc.tenant_id, doc_name, doc.source, doc.mime,
                 json.dumps(doc.access_groups, ensure_ascii=False),
                 json.dumps(doc.meta, ensure_ascii=False),
             ),
@@ -155,6 +163,7 @@ def _row_to_doc(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "doc_id": row["doc_id"],
         "tenant_id": row["tenant_id"],
+        "doc_name": row["doc_name"] if "doc_name" in row.keys() else None,
         "source": row["source"],
         "mime": row["mime"],
         "hash": row["hash"],
