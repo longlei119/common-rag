@@ -1,0 +1,93 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.eggs/
+*.egg
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.so
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# Test files
+tests/
+*.test.py
+test_*.py
+
+# Cache files
+.cache/
+*.cache
+
+# Log files
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Screenshots and debug files
+*.png
+*.jpg
+*.jpeg
+debug_*.py
+test_browser*.py
+screenshot*.png
+browser*.png
+
+# Database files (local)
+*.db
+meta.db
+meta.db.bak
+
+# Config overrides (use docker.yaml)
+config.yaml
+configs/mysql.yaml
+configs/default.yaml
+
+# Data files
+data/
+*.json
+
+# Scripts (development)
+scripts/
+
+# Documentation
+docs/*.md
+
+# Claude Code
+.claude/
+
+# Misc
+*.bak
+*.backup
+.env
+.env.local
+node_modules/

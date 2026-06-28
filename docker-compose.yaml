@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  # Milvus 向量数据库
+  milvus:
+    image: milvusdb/milvus:v2.4-latest
+    container_name: stdrag-milvus
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    volumes:
+      - milvus_data:/var/lib/milvus
+    environment:
+      - ETCD_USE_EMBED=true
+      - COMMON_DATA_PATH=/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # MySQL 元数据存储
+  mysql:
+    image: mysql:8.0
+    container_name: stdrag-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=root
+      - MYSQL_DATABASE=standard_rag
+      - MYSQL_CHARSET=utf8mb4
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # standard-rag 服务
+  stdrag:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: stdrag-server
+    ports:
+      - "8001:8001"
+    environment:
+      - STDRAG_CONFIG_PATH=/app/configs/docker.yaml
+    volumes:
+      - ./uploads:/app/uploads
+      - ./config.yaml:/app/config.yaml:ro
+    depends_on:
+      milvus:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+
+volumes:
+  milvus_data:
+  mysql_data:
