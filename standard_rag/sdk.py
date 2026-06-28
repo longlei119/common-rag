@@ -78,6 +78,17 @@ class RAGClient:
     def from_config_file(cls, path: str) -> "RAGClient":
         return cls(Settings.from_yaml_file(path))
 
+    def reload_components(self) -> None:
+        """根据当前 settings 重新加载组件（LLM、embedder 等）。"""
+        # 重新加载 LLM
+        self.llm = build_llm(self.settings)
+        self.answerer = Answerer(llm=self.llm) if self.llm is not None else None
+        self.agentic = AgenticRAG(
+            retriever=self.retriever, llm=self.llm,
+            max_steps=self.settings.agent.max_steps,
+            conf_thresh=self.settings.agent.conf_thresh,
+        ) if self.llm is not None else None
+
     @classmethod
     def from_yaml(cls, yaml_str: str) -> "RAGClient":
         return cls(Settings.from_yaml(yaml_str))
