@@ -65,9 +65,14 @@ def register_admin(app: FastAPI, rag: RAGClient) -> None:
 
 
 def _deep_update(target: dict, patch: dict) -> None:
-    """递归更新：patch 中的 dict 会深合并，标量直接覆盖。"""
+    """递归更新：patch 中的 dict 会深合并，标量直接覆盖。
+
+    特殊处理：api_key 值为 ********** 时忽略（这是 SecretStr 的脱敏显示）。
+    """
     for k, v in patch.items():
         if isinstance(v, dict) and isinstance(target.get(k), dict):
             _deep_update(target[k], v)
+        elif k == "api_key" and v == "**********":
+            pass  # 忽略脱敏后的占位符
         else:
             target[k] = v
