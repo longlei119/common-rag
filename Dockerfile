@@ -9,10 +9,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+# Use Aliyun pip mirror for faster download
+RUN pip config set global.timeout 600 \
+    && pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/ \
+    && pip config set install.trusted-host mirrors.aliyun.com
+
 # Install Python dependencies
-COPY pyproject.toml .
-RUN pip install --no-cache-dir ".[full]" \
-    && pip install --no-cache-dir pymilvus>=2.4
+RUN pip install --no-cache-dir \
+    pydantic \
+    pydantic-settings \
+    pyyaml \
+    pymysql \
+    pymupdf \
+    python-docx \
+    openpyxl \
+    python-pptx \
+    beautifulsoup4 \
+    sentence-transformers \
+    openai \
+    fastapi \
+    uvicorn \
+    pymilvus
 
 # Copy application code
 COPY standard_rag/ ./standard_rag/
