@@ -20,3 +20,8 @@ Thumbs.db
 
 # 运行时产物
 uploads/
+
+# 配置文件（可能包含 API Key）
+config*.yaml
+*.yaml
+!configs/*.yaml
