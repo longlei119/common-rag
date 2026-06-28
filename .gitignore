@@ -32,3 +32,7 @@ data/dureader_split/
 data/dureader_5k/
 *.db
 *.db/
+
+# 模型文件（太大不上传，但保留目录）
+models/*
+!models/.gitkeep
