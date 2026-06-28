@@ -23,6 +23,7 @@ from standard_rag.observability.metrics import MetricsCollector
 from standard_rag.observability.tracing import Tracer, get_tracer
 from standard_rag.retrieval.hybrid import HybridRetriever
 from standard_rag.stores.meta.sqlite import SQLiteMetaStore
+from standard_rag.stores.meta.mysql import MySQLMetaStore
 
 
 class RAGClient:
@@ -46,9 +47,18 @@ class RAGClient:
         self.metrics: MetricsCollector = MetricsCollector()
         self.tracer: Tracer = get_tracer()
         self.cache = build_cache_from_config(self.settings)
-        # 初始化 SQLite 元数据存储
-        db_path = meta_store_path or str(Path(self.settings.ingest.upload_dir).parent / "meta.db")
-        self.meta_store: SQLiteMetaStore = SQLiteMetaStore(db_path)
+        # 根据配置初始化数据库存储
+        if self.settings.database.provider == "mysql":
+            self.meta_store = MySQLMetaStore(
+                host=self.settings.database.host,
+                port=self.settings.database.port,
+                user=self.settings.database.user,
+                password=self.settings.database.password,
+                database=self.settings.database.database,
+            )
+        else:
+            db_path = meta_store_path or self.settings.database.path or str(Path(self.settings.ingest.upload_dir).parent / "meta.db")
+            self.meta_store = SQLiteMetaStore(db_path)
         self.ingest_pipeline: IngestPipeline = IngestPipeline(
             embedder=self.embedder,
             vector_store=self.vector_store,

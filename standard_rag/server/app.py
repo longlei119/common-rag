@@ -18,6 +18,7 @@ from standard_rag.config import Settings
 from standard_rag.sdk import RAGClient
 from standard_rag.server.admin import register_admin
 from standard_rag.server.routes import register_routes
+from standard_rag.server.file_import import register_file_import_routes
 
 _STATIC_DIR = Path(__file__).parent / "static"
 
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None, client: RAGClient | None = None
 
     register_routes(app, rag)
     register_admin(app, rag)
+    register_file_import_routes(app, rag)
 
     @app.get("/", response_class=HTMLResponse)
     def index():

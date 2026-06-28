@@ -93,6 +93,19 @@ class CacheConfig(BaseModel):
     redis_password: str | None = None
 
 
+class DatabaseConfig(BaseModel):
+    """数据库配置（MySQL 或 SQLite）。"""
+    provider: str = "sqlite"             # sqlite | mysql
+    # MySQL 配置
+    host: str = "127.0.0.1"
+    port: int = 3306
+    user: str = "root"
+    password: str = "root"
+    database: str = "standard_rag"
+    # SQLite 配置
+    path: str = "meta.db"
+
+
 class Settings(BaseSettings):
     """顶层配置。嵌套字段用 ENV `STDRAG_<SECTION>__<FIELD>` 覆盖。"""
 
@@ -113,6 +126,7 @@ class Settings(BaseSettings):
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
+    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
 
     # ---- 扁平别名（便于 ENV / 构造）----
     @property
