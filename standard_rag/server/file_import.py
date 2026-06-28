@@ -107,6 +107,21 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
             raise HTTPException(status_code=400, detail="只有暂停的任务可以继续")
 
         rag.meta_store.update_import_task(task_id, {"status": "RUNNING"})
+
+        # 重新启动处理线程
+        def run_import():
+            try:
+                _run_import_task(rag, task_id, task, task_progress)
+            except Exception as e:
+                rag.meta_store.update_import_task(task_id, {
+                    "status": "FAILED",
+                    "error_message": str(e),
+                })
+
+        thread = threading.Thread(target=run_import, daemon=True)
+        task_threads[task_id] = thread
+        thread.start()
+
         return {"success": True, "message": "任务已继续"}
 
     @app.get("/api/file-import/task/{task_id}/progress")
@@ -166,38 +181,45 @@ def _run_import_task(rag: RAGClient, task_id: int, task: dict, task_progress: di
     chunk_size = task["chunk_size"]
     chunk_overlap = task["chunk_overlap"]
 
-    # 扫描文件
-    supported_extensions = {".pdf", ".doc", ".docx", ".html", ".htm", ".txt", ".md", ".json", ".csv", ".xml", ".rtf"}
-    files = []
-    for root, _, filenames in os.walk(scan_path):
-        for filename in filenames:
-            ext = Path(filename).suffix.lower()
-            if ext in supported_extensions:
-                files.append(os.path.join(root, filename))
+    # 检查是否已有文件记录（resume 场景）
+    result = rag.meta_store.list_import_records(task_id, page=1, page_size=1)
+    has_records = result["total"] > 0
 
-    # 更新总文件数
-    rag.meta_store.update_import_task(task_id, {"total_files": len(files)})
+    if not has_records:
+        # 首次运行：扫描文件并创建记录
+        supported_extensions = {".pdf", ".doc", ".docx", ".html", ".htm", ".txt", ".md", ".json", ".csv", ".xml", ".rtf"}
+        files = []
+        for root, _, filenames in os.walk(scan_path):
+            for filename in filenames:
+                ext = Path(filename).suffix.lower()
+                if ext in supported_extensions:
+                    files.append(os.path.join(root, filename))
 
-    # 创建文件记录
-    for file_path in files:
-        file_name = Path(file_path).name
-        file_type = Path(file_path).suffix.lower().lstrip(".")
-        file_size = os.path.getsize(file_path)
-        file_hash = _compute_file_hash(file_path)
+        # 更新总文件数
+        rag.meta_store.update_import_task(task_id, {"total_files": len(files)})
 
-        rag.meta_store.create_import_record({
-            "task_id": task_id,
-            "file_path": file_path,
-            "file_name": file_name,
-            "file_type": file_type,
-            "file_size": file_size,
-            "file_hash": file_hash,
-        })
+        # 创建文件记录
+        for file_path in files:
+            file_name = Path(file_path).name
+            file_type = Path(file_path).suffix.lower().lstrip(".")
+            file_size = os.path.getsize(file_path)
+            file_hash = _compute_file_hash(file_path)
 
-    # 处理每个文件
-    processed = 0
-    total_chunks = 0
+            rag.meta_store.create_import_record({
+                "task_id": task_id,
+                "file_path": file_path,
+                "file_name": file_name,
+                "file_type": file_type,
+                "file_size": file_size,
+                "file_hash": file_hash,
+            })
 
+    # 获取当前进度（resume 场景）
+    current_task = rag.meta_store.get_import_task(task_id)
+    processed = current_task.get("processed_files", 0)
+    total_chunks = current_task.get("total_chunks", 0)
+
+    # 处理每个文件（跳过已处理的）
     result = rag.meta_store.list_import_records(task_id, page=1, page_size=1000)
     records = result["records"]
 
@@ -206,6 +228,10 @@ def _run_import_task(rag: RAGClient, task_id: int, task: dict, task_progress: di
         current_task = rag.meta_store.get_import_task(task_id)
         if current_task["status"] == "PAUSED":
             return
+
+        # 跳过已处理的文件
+        if record["status"] in ("COMPLETED", "SKIPPED", "FAILED"):
+            continue
 
         # 更新当前处理文件
         task_progress[task_id] = {"current_file": record["file_name"]}
@@ -292,9 +318,37 @@ def _generate_doc_id(file_path: str) -> str:
 def _parse_file(file_path: str, file_type: str) -> str | None:
     """解析文件内容。"""
     try:
-        if file_type in ("txt", "md", "html", "htm", "json", "csv", "xml", "rtf"):
+        if file_type in ("txt", "md", "json", "csv", "xml", "rtf"):
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 return f.read()
+        elif file_type in ("html", "htm"):
+            # HTML 需要提取纯文本，去除标签和 Base64 数据
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                html_content = f.read()
+            # 使用 BeautifulSoup 提取文本
+            try:
+                from bs4 import BeautifulSoup
+                soup = BeautifulSoup(html_content, "html.parser")
+                # 移除 script、style、svg 等非内容标签
+                for tag in soup(["script", "style", "svg", "head", "meta", "link"]):
+                    tag.decompose()
+                text = soup.get_text(separator="\n", strip=True)
+                # 过滤掉过长的无意义文本（如 Base64）
+                lines = text.split("\n")
+                filtered_lines = []
+                for line in lines:
+                    # 跳过过长的连续无空格文本（可能是 Base64）
+                    if len(line) > 500 and " " not in line[:100]:
+                        continue
+                    filtered_lines.append(line)
+                return "\n".join(filtered_lines)
+            except ImportError:
+                # 没有 BeautifulSoup，使用简单正则去除标签
+                import re
+                text = re.sub(r"<[^>]+>", "", html_content)
+                # 移除 Base64 数据 URI
+                text = re.sub(r"data:[^;]+;base64,[A-Za-z0-9+/=]+", "", text)
+                return text.strip()
         elif file_type == "pdf":
             # PDF 解析需要额外依赖
             try:
