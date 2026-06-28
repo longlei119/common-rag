@@ -34,6 +34,7 @@ class RetrieveRequest(BaseModel):
     user_groups: list[str] | None = None
     filters: dict | None = None
     use_mmr: bool | None = None
+    use_cache: bool | None = None
 
 
 class AnswerRequest(BaseModel):
@@ -44,6 +45,7 @@ class AnswerRequest(BaseModel):
     user_groups: list[str] | None = None
     mode: str = "auto"
     use_mmr: bool | None = None
+    use_cache: bool | None = None
 
 
 def register_routes(app: FastAPI, rag: RAGClient) -> None:
@@ -89,9 +91,27 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         results = rag.retrieve(
             req.query, tenant_id=req.tenant_id, top_k=req.top_k,
             kb_ids=req.kb_ids, user_groups=req.user_groups, filters=req.filters,
-            use_mmr=req.use_mmr,
+            use_mmr=req.use_mmr, use_cache=req.use_cache,
         )
-        return {"results": [_result_to_dict(r) for r in results]}
+        # 返回 trace 信息
+        trace = None
+        if hasattr(rag.retriever, 'last_trace') and rag.retriever.last_trace:
+            trace = {
+                "steps": [
+                    {
+                        "step": s.step,
+                        "latency_ms": s.latency_ms,
+                        "params": s.params,
+                        "input_count": s.input_count,
+                        "output_count": s.output_count,
+                        "details": s.details,
+                    }
+                    for s in rag.retriever.last_trace.steps
+                ],
+                "total_latency_ms": rag.retriever.last_trace.total_latency_ms,
+                "cache_hit": rag.retriever.last_trace.cache_hit,
+            }
+        return {"results": [_result_to_dict(r) for r in results], "trace": trace}
 
     @app.post("/answer")
     def answer(req: AnswerRequest):
@@ -216,10 +236,15 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         except NotImplementedError as e:
             raise HTTPException(status_code=404, detail=str(e))
 
-        # 检查已灌入的文档
+        # 检查已灌入的文档（查询全部，不分页）
         ingested_doc_ids = set()
-        for d in rag.meta_store.list_docs()["docs"]:
-            ingested_doc_ids.add(d["doc_id"])
+        import sqlite3
+        conn = sqlite3.connect(rag.meta_store._path)
+        cur = conn.cursor()
+        cur.execute("SELECT doc_id FROM docs")
+        for row in cur.fetchall():
+            ingested_doc_ids.add(row[0])
+        conn.close()
 
         # 构建 samples
         all_samples = []

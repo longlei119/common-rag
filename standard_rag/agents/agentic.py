@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from dataclasses import dataclass, field
 
 from standard_rag.agents.grader import Grader
@@ -43,24 +45,70 @@ class AgenticRAG:
         self.conf_thresh = conf_thresh
 
     def run(self, query: Query) -> AgenticResult:
+        trace: list[dict] = []
+
         # ① 首次 advanced 检索（用于 Router 判定）
+        first_start = time.perf_counter()
         first_results = self.retriever.retrieve(Query(
             query=query.query, tenant_id=query.tenant_id, top_k=query.top_k,
             kb_ids=query.kb_ids, user_groups=query.user_groups,
             filters=query.filters, mode="advanced", use_mmr=query.use_mmr,
         ))
+        first_latency = (time.perf_counter() - first_start) * 1000
+
+        # 收集检索 trace
+        ret_trace = self.retriever.last_trace
+        if ret_trace:
+            for s in ret_trace.steps:
+                trace.append({
+                    "step": s.step,
+                    "latency_ms": s.latency_ms,
+                    "params": s.params,
+                    "input_count": s.input_count,
+                    "output_count": s.output_count,
+                    "details": s.details,
+                })
+        trace.append({
+            "step": "first_pass",
+            "latency_ms": first_latency,
+            "hits": len(first_results),
+            "cache_hit": ret_trace.cache_hit if ret_trace else False,
+        })
 
         # ② Router 决策
+        router_start = time.perf_counter()
         decision: RouterDecision = self.router.decide(query, first_results)
-        trace: list[dict] = [
-            {"step": "first_pass", "hits": len(first_results)},
-            {"step": "router", "mode": decision.mode, "reason": decision.reason},
-        ]
+        router_latency = (time.perf_counter() - router_start) * 1000
+        trace.append({
+            "step": "router",
+            "latency_ms": router_latency,
+            "mode": decision.mode,
+            "reason": decision.reason,
+        })
 
         if decision.mode == "advanced":
             answer = self.answerer.answer(query, first_results)
+            # 收集 answerer trace
+            for s in self.answerer.last_trace:
+                trace.append({
+                    "step": s.step,
+                    "latency_ms": s.latency_ms,
+                    "params": s.params,
+                    "input_count": s.input_count,
+                    "output_count": s.output_count,
+                    "details": s.details,
+                })
+
+            grade_start = time.perf_counter()
             grade = self.grader.grade(query.query, first_results)
-            trace.append({"step": "generate", "grade": grade.label, "score": grade.score})
+            grade_latency = (time.perf_counter() - grade_start) * 1000
+            trace.append({
+                "step": "grader",
+                "latency_ms": grade_latency,
+                "grade": grade.label,
+                "score": grade.score,
+            })
+
             return AgenticResult(
                 answer=answer, mode="advanced",
                 confidence=grade.score, results=first_results, trace=trace,

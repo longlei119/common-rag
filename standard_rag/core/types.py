@@ -47,6 +47,7 @@ class Query:
     mode: str = "auto"                # auto | advanced | agentic
     kb_ids: list[str] = field(default_factory=list)
     use_mmr: bool | None = None       # None 表示使用全局配置；True/False 表示请求级覆盖
+    use_cache: bool | None = None     # None 表示使用全局配置；True/False 表示请求级覆盖
 
 
 @dataclass
@@ -56,3 +57,24 @@ class RetrievalResult:
     chunk: Chunk
     score: float
     scores: dict[str, float] = field(default_factory=dict)   # bm25/dense/rerank
+
+
+@dataclass
+class TraceStep:
+    """单个执行步骤的追踪信息。"""
+
+    step: str                          # 步骤名称：embedding / bm25 / dense / rrf / rerank / mmr / cache
+    latency_ms: float = 0.0            # 耗时（毫秒）
+    params: dict = field(default_factory=dict)  # 参数：model, dim, top_k, rrf_k, lambda 等
+    input_count: int = 0               # 输入数量
+    output_count: int = 0              # 输出数量
+    details: dict = field(default_factory=dict)  # 其他详情：top_scores, cache_hit 等
+
+
+@dataclass
+class TraceInfo:
+    """完整执行轨迹。"""
+
+    steps: list[TraceStep] = field(default_factory=list)
+    total_latency_ms: float = 0.0
+    cache_hit: bool = False

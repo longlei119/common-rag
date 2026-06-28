@@ -23,6 +23,14 @@ def _build_bge_m3(s: Settings) -> Embedder:
     )
 
 
+def _build_bge_small_zh(s: Settings) -> Embedder:
+    from standard_rag.embedders.local.bge_small_zh import BgeSmallZhEmbedder
+    return BgeSmallZhEmbedder(
+        model=s.embedder.model or "BAAI/bge-small-zh-v1.5",
+        device=s.embedder.device,
+    )
+
+
 def _build_openai(s: Settings) -> Embedder:
     from standard_rag.embedders.remote.openai import OpenAIEmbedder
     api_key = s.embedder.api_key.get_secret_value() if s.embedder.api_key else None
@@ -64,6 +72,7 @@ def _build_doubao(s: Settings) -> Embedder:
 EMBEDDER_REGISTRY: dict[str, callable] = {
     "hashing": _build_hashing,
     "bge_m3": _build_bge_m3,
+    "bge_small_zh": _build_bge_small_zh,
     "openai": _build_openai,
     "cohere": _build_cohere,
     "jina": _build_jina,

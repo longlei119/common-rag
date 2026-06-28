@@ -59,8 +59,9 @@ class LLMConfig(BaseModel):
 class RetrievalConfig(BaseModel):
     top_k: int = 10
     rrf_k: int = 60
+    use_rrf: bool = True              # 是否使用 RRF 融合，False 则只用 dense 检索
     mmr_lambda: float = 0.5
-    use_mmr: bool = True
+    use_mmr: bool = False             # 默认关闭 MMR（太慢）
     candidate_multiplier: int = 4
 
     @field_validator("mmr_lambda")

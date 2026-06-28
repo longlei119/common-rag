@@ -55,7 +55,23 @@ def build_llm(s: Settings) -> LLM | None:
     p = s.llm.provider.lower()
     if p == "stub":
         return StubLLM()
-    # TODO: openai_compat / vllm / ollama
+    if p == "doubao":
+        from standard_rag.llm.doubao import DoubaoLLM
+        api_key = s.llm.api_key.get_secret_value() if s.llm.api_key else None
+        return DoubaoLLM(
+            model=s.llm.model or "doubao-pro-32k",
+            base_url=s.llm.base_url or "https://ark.cn-beijing.volces.com/api/v3",
+            api_key=api_key,
+        )
+    if p in {"openai_compat", "openai"}:
+        from standard_rag.llm.openai_compat import OpenAICompatLLM
+        api_key = s.llm.api_key.get_secret_value() if s.llm.api_key else None
+        return OpenAICompatLLM(
+            model=s.llm.model or "gpt-4",
+            base_url=s.llm.base_url or "https://api.openai.com/v1",
+            api_key=api_key,
+        )
+    # fallback to stub
     return StubLLM()
 
 
@@ -112,6 +128,7 @@ def build_retriever(
         vector_store=vector_store,
         keyword_store=keyword_store,
         rrf_k=s.retrieval.rrf_k,
+        use_rrf=s.retrieval.use_rrf,
         mmr_lambda=s.retrieval.mmr_lambda,
         candidate_multiplier=s.retrieval.candidate_multiplier,
         use_mmr=s.retrieval.use_mmr,

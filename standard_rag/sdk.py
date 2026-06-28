@@ -105,6 +105,7 @@ class RAGClient:
         user_groups: list[str] | None = None,
         filters: dict | None = None,
         use_mmr: bool | None = None,
+        use_cache: bool | None = None,
     ) -> list[RetrievalResult]:
         q = Query(
             query=query,
@@ -114,6 +115,7 @@ class RAGClient:
             user_groups=user_groups or [],
             filters=filters or {},
             use_mmr=use_mmr,
+            use_cache=use_cache,
         )
         import time as _t
         t0 = _t.perf_counter()

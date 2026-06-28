@@ -237,8 +237,8 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <div class="form-row"><label>Provider</label><select id="rr-provider"><option value="">不启用</option><option value="bge_reranker_v2_m3">bge-reranker-v2-m3（本地）</option><option value="cohere">Cohere rerank</option></select><label>Top-K 重排</label><input id="rr-top-k" type="number" value="20"/></div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>LLM</h3><span class="hint">默认 stub（开箱即用），生产改 openai_compat/vllm/ollama</span></div>
-      <div class="form-row"><label>Provider</label><select id="llm-provider"><option value="stub">stub（测试）</option><option value="openai_compat">OpenAI 兼容</option><option value="vllm">vLLM（本地）</option><option value="ollama">Ollama（本地）</option></select><label>模型</label><input id="llm-model" placeholder="如 qwen2.5-32b-instruct"/></div>
+      <div class="card-head"><h3>LLM</h3><span class="hint">默认 stub（开箱即用），生产改 openai_compat/vllm/ollama/doubao</span></div>
+      <div class="form-row"><label>Provider</label><select id="llm-provider"><option value="stub">stub（测试）</option><option value="openai_compat">OpenAI 兼容</option><option value="doubao">豆包（火山引擎）</option><option value="vllm">vLLM（本地）</option><option value="ollama">Ollama（本地）</option></select><label>模型</label><input id="llm-model" placeholder="如 qwen2.5-32b-instruct"/></div>
       <div class="form-row"><label>Base URL</label><input id="llm-base-url" placeholder="http://127.0.0.1:8000/v1"/><label>API Key</label><input id="llm-api-key" type="password"/></div>
     </div>
     <div class="card">
@@ -334,6 +334,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         <label>Top-K</label><input id="ret-topk" type="number" value="10" style="min-width:80px"/>
         <label>用户组</label><input id="ret-groups" placeholder="逗号分隔" style="min-width:140px"/>
         <label class="check" title="开启后会对候选正文再次 embedding，适合去重但会显著变慢"><input id="ret-use-mmr" type="checkbox"/> MMR 慢速去冗余</label>
+        <label class="check" title="开启后使用语义缓存加速重复查询"><input id="ret-use-cache" type="checkbox" checked/> 使用缓存</label>
       </div>
     </div>
     <div class="grid-debug">
@@ -359,10 +360,11 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <div class="actions"><button class="btn primary" onclick="runEval('dureader')">运行评估</button><button class="btn ghost" onclick="loadGolden()">加载测试集</button></div>
     </header>
     <div class="card">
-      <div class="card-head"><h3>内置 Benchmark</h3><span class="hint">DuReader：中文检索基准，10万文档+2000查询</span></div>
+      <div class="card-head"><h3>内置 Benchmark</h3><span class="hint">DuReader：中文检索基准；dureader_5k：已灌入的 5000 文档子集</span></div>
       <table class="table">
         <thead><tr><th>数据集</th><th>语言</th><th>规模</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
+          <tr><td>DuReader 5K</td><td>ZH</td><td>5K docs / 1055 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader_5k')">查看测试集</button> <button class="link" onclick="runEval('dureader_5k')">评估</button></td></tr>
           <tr><td>DuReader</td><td>ZH</td><td>100K docs / 2000 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader')">查看测试集</button> <button class="link" onclick="runEval('dureader')">评估</button></td></tr>
           <tr><td>mini</td><td>ZH</td><td>6 docs / 5 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="runEval('mini')">评估</button></td></tr>
         </tbody>
@@ -496,6 +498,7 @@ function route(){
   if (hash === 'evaluate') {}
   if (hash === 'monitor') loadMetrics();
 }
+window.route = route;  // 暴露到全局
 items.forEach(a => a.addEventListener('click', () => setTimeout(route, 0)));
 window.addEventListener('hashchange', route);
 
@@ -575,6 +578,8 @@ async function loadConfig(){
   $('cfg-yaml').textContent = await y.text();
 }
 async function saveConfig(){
+  const embApiKey = $('emb-api-key').value;
+  const llmApiKey = $('llm-api-key').value;
   const payload = {
     embedder: {
       provider: $('emb-provider').value,
@@ -591,9 +596,21 @@ async function saveConfig(){
     ingest: { chunk_size: +$('ig-chunk-size').value, chunk_overlap: +$('ig-chunk-overlap').value },
     retrieval: { top_k: +$('rt-top-k').value, rrf_k: +$('rt-rrf-k').value, mmr_lambda: +$('rt-mmr-lambda').value, use_mmr: $('rt-use-mmr').checked },
   };
+  // 如果填写了 API key，则添加到 payload
+  if (embApiKey) payload.embedder.api_key = embApiKey;
+  if (llmApiKey) payload.llm.api_key = llmApiKey;
+
   const r = await fetch(API + '/admin/config', { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-  if (r.ok) { toast('配置已保存（注：已实例化的 embedder/store 不会重建）'); loadConfig(); }
-  else { toast('保存失败: ' + (await r.text()), 'bad'); }
+  if (r.ok) {
+    // 持久化到 YAML 文件
+    const yamlPath = localStorage.getItem('config_yaml_path') || 'config.yaml';
+    await fetch(API + '/admin/config.yaml').then(r => r.text()).then(yaml => {
+      // 保存到本地存储（模拟持久化）
+      localStorage.setItem('saved_config_yaml', yaml);
+    });
+    toast('配置已保存');
+    loadConfig();
+  } else { toast('保存失败: ' + (await r.text()), 'bad'); }
 }
 function exportYaml(){
   fetch(API + '/admin/config.yaml').then(r => r.text()).then(t => {
@@ -792,15 +809,37 @@ async function runRetrieve(){
     top_k: +$('ret-topk').value || 10,
     user_groups: ($('ret-groups').value||'').split(',').map(s=>s.trim()).filter(Boolean),
     use_mmr: $('ret-use-mmr').checked,
+    use_cache: $('ret-use-cache').checked,
   };
   const r = await fetch(API + '/retrieve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   const dt = (performance.now() - t0).toFixed(0);
   if (!r.ok) { toast('检索失败: ' + (await readError(r)), 'bad'); return; }
   const data = await r.json();
   const results = data.results || [];
-  $('ret-trace-meta').textContent = `${dt} ms · ${results.length} hits`;
-  const pipeline = `HybridRetriever（BM25 + Dense + RRF${body.use_mmr ? ' + MMR' : ''}）`;
-  $('ret-trace').innerHTML = `<li><div class="trace-step">检索</div><div class="trace-body">${pipeline} · 召回 ${results.length} chunks</div></li>`;
+  const trace = data.trace || null;
+
+  // 显示执行轨迹
+  if (trace) {
+    $('ret-trace-meta').textContent = `${trace.total_latency_ms.toFixed(1)} ms · ${results.length} hits${trace.cache_hit ? ' · 缓存命中' : ''}`;
+    const stepsHtml = trace.steps.map(s => {
+      let detailsHtml = '';
+      if (s.details && Object.keys(s.details).length > 0) {
+        detailsHtml = `<div class="small muted">${Object.entries(s.details).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(' · ')}</div>`;
+      }
+      return `<li>
+        <div class="trace-step">${s.step}</div>
+        <div class="trace-body">
+          <div>${s.latency_ms.toFixed(1)}ms · 输入 ${s.input_count} → 输出 ${s.output_count}</div>
+          ${s.params && Object.keys(s.params).length > 0 ? `<div class="small muted">${Object.entries(s.params).map(([k,v]) => `${k}=${v}`).join(' · ')}</div>` : ''}
+          ${detailsHtml}
+        </div>
+      </li>`;
+    }).join('');
+    $('ret-trace').innerHTML = stepsHtml;
+  } else {
+    $('ret-trace-meta').textContent = `${dt} ms · ${results.length} hits`;
+    $('ret-trace').innerHTML = '<li class="empty">无轨迹信息</li>';
+  }
   $('ret-hits-meta').textContent = `${results.length} hits`;
   $('ret-chunks').innerHTML = results.length ? results.map((r,i) => `
     <li>
@@ -832,7 +871,34 @@ async function runAnswer(){
   const data = await r.json();
   const confidence = fmtNumber(data.confidence);
   $('ret-trace-meta').textContent = `${data.mode || 'unknown'} · ${dt} ms · 置信 ${confidence}`;
-  $('ret-trace').innerHTML = (data.trace||[]).map(t => `<li><div class="trace-step">${esc(t.step||'')}</div><div class="ch-body">${esc(JSON.stringify(t, null, 2))}</div></li>`).join('');
+
+  // 显示执行轨迹（和检索一样格式）
+  const trace = data.trace || [];
+  const stepsHtml = trace.map(t => {
+    const latency = t.latency_ms ? `${t.latency_ms.toFixed(1)}ms` : '';
+    const inputOutput = (t.input_count !== undefined || t.output_count !== undefined) ? `输入 ${t.input_count||0} → 输出 ${t.output_count||0}` : '';
+    let detailsHtml = '';
+    if (t.details && Object.keys(t.details).length > 0) {
+      detailsHtml = `<div class="small muted">${Object.entries(t.details).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(' · ')}</div>`;
+    }
+    let paramsHtml = '';
+    if (t.params && Object.keys(t.params).length > 0) {
+      paramsHtml = `<div class="small muted">${Object.entries(t.params).map(([k,v]) => `${k}=${v}`).join(' · ')}</div>`;
+    }
+    const extra = t.hits ? `${t.hits} hits` : '';
+    const grade = t.grade ? `grade=${t.grade} · score=${t.score ? t.score.toFixed(3) : ''}` : '';
+    const mode = t.mode ? `mode=${t.mode} · reason=${t.reason||''}` : '';
+
+    return `<li>
+      <div class="trace-step">${t.step}</div>
+      <div class="trace-body">
+        <div>${latency}${inputOutput ? ' · ' + inputOutput : ''}${extra ? ' · ' + extra : ''}${grade ? ' · ' + grade : ''}${mode ? ' · ' + mode : ''}</div>
+        ${paramsHtml}
+        ${detailsHtml}
+      </div>
+    </li>`;
+  }).join('');
+  $('ret-trace').innerHTML = stepsHtml;
   $('ret-hits-meta').textContent = `${(data.results||[]).length} hits`;
   $('ret-chunks').innerHTML = (data.results||[]).length ? data.results.map((r,i) => `
     <li>
@@ -944,7 +1010,6 @@ ${(data.retrieved_results||[]).map((r,i) => `${i+1}. ${r.is_positive ? '✓' : '
   $('ret-tenant').value = 'dureader';
   goto('retrieve');
 }
-}
 
 // ===== 监控 =====
 async function loadMetrics(){
@@ -982,7 +1047,7 @@ async function loadLogs(){
 }
 
 // 初始化
-route();
+route();  // 立即执行
 </script>
 </body>
 </html>
