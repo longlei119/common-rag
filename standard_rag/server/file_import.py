@@ -327,10 +327,13 @@ def _split_text(text: str, chunk_size: int, overlap: int) -> list[str]:
 
     chunks = []
     start = 0
-    while start < len(text):
-        end = start + chunk_size
+    text_len = len(text)
+
+    while start < text_len:
+        end = min(start + chunk_size, text_len)
         chunk = text[start:end]
         chunks.append(chunk)
-        start = end - overlap
+        # 下一个分块的起始位置：当前结束位置减去重叠（但不超过当前起始位置）
+        start = end - overlap if end < text_len and overlap < chunk_size else end
 
     return chunks
