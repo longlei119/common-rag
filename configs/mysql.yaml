@@ -1,0 +1,51 @@
+# standard-rag MySQL 配置
+# 用于文件入库功能测试
+
+tenant:
+  default: default
+
+database:
+  provider: mysql
+  host: 127.0.0.1
+  port: 3306
+  user: root
+  password: root
+  database: standard_rag
+
+embedder:
+  provider: bge_small_zh
+  model: models/bge-small-zh-v1.5
+  dim: 512
+  device: cpu
+
+vector_store:
+  provider: inmemory
+
+keyword_store:
+  provider: bm25
+  k1: 1.5
+  b: 0.75
+
+reranker:
+  provider: null
+  top_k: 20
+
+llm:
+  provider: stub
+
+retrieval:
+  top_k: 10
+  rrf_k: 60
+  mmr_lambda: 0.5
+  use_mmr: false
+  candidate_multiplier: 4
+
+ingest:
+  chunk_size: 800
+  chunk_overlap: 100
+  upload_dir: uploads
+
+agent:
+  enabled: false
+  max_steps: 5
+  conf_thresh: 0.8

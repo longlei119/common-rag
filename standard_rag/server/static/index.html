@@ -164,6 +164,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
     <a class="menu-item active" data-page="dashboard" href="#dashboard"><span class="mi">◎</span>总览</a>
     <a class="menu-item" data-page="config" href="#config"><span class="mi">⚙</span>配置管理</a>
     <a class="menu-item" data-page="ingest" href="#ingest"><span class="mi">⬆</span>文档入库</a>
+    <a class="menu-item" data-page="file-import" href="#file-import"><span class="mi">📁</span>文件入库</a>
     <a class="menu-item" data-page="retrieve" href="#retrieve"><span class="mi">⌕</span>检索调试</a>
     <a class="menu-item" data-page="evaluate" href="#evaluate"><span class="mi">✓</span>评估中心</a>
     <a class="menu-item" data-page="monitor" href="#monitor"><span class="mi">▮</span>监控</a>
@@ -315,6 +316,113 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <table class="table">
         <thead><tr><th>doc_id</th><th>来源</th><th>租户</th><th>Chunks</th><th>操作</th></tr></thead>
         <tbody id="ingest-docs"><tr><td colspan="5" class="empty">加载中...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 文件入库 -->
+  <section class="page" id="page-file-import">
+    <header class="page-head">
+      <h1>文件入库</h1>
+      <div class="actions"><button class="btn primary" onclick="createImportTask()">创建任务</button><button class="btn ghost" onclick="refreshImportTasks()">刷新</button></div>
+    </header>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>新建入库任务</h3></div>
+        <div class="form-row">
+          <label>任务名称</label>
+          <input id="fi-task-name" placeholder="如：RAG文档入库" value="批量文档入库"/>
+        </div>
+        <div class="form-row">
+          <label>扫描路径</label>
+          <input id="fi-scan-path" placeholder="如：C:/Users/longlei/Desktop/files" style="flex:2"/>
+          <button class="btn" onclick="selectScanPath()">选择</button>
+        </div>
+        <div class="form-row">
+          <label>集合名称</label>
+          <input id="fi-collection" value="documents_bge"/>
+          <label>向量维度</label>
+          <input id="fi-dimension" type="number" value="512"/>
+        </div>
+        <div class="form-row">
+          <label>分块大小</label>
+          <input id="fi-chunk-size" type="number" value="800"/>
+          <label>分块重叠</label>
+          <input id="fi-chunk-overlap" type="number" value="100"/>
+        </div>
+        <div class="form-row">
+          <label>索引类型</label>
+          <select id="fi-index-type">
+            <option value="IVF_FLAT">IVF_FLAT</option>
+            <option value="HNSW">HNSW</option>
+            <option value="FLAT">FLAT</option>
+          </select>
+        </div>
+        <div class="hint" style="margin-top:8px">支持：PDF / Word / HTML / Markdown / TXT / JSON / CSV / XML</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>任务列表</h3><span id="fi-tasks-meta" class="hint">—</span></div>
+        <table class="table small">
+          <thead><tr><th>任务名称</th><th>状态</th><th>进度</th><th>文件数</th><th>分块数</th><th>操作</th></tr></thead>
+          <tbody id="fi-tasks"><tr><td colspan="6" class="empty">暂无任务</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h3>任务进度</h3>
+        <span id="fi-progress-meta" class="hint">选择任务查看进度</span>
+      </div>
+      <div id="fi-progress-panel" style="display:none">
+        <div class="form-row">
+          <label>当前状态</label>
+          <span id="fi-status" class="tag">—</span>
+          <label style="margin-left:20px">当前文件</label>
+          <span id="fi-current-file" class="muted">—</span>
+        </div>
+        <div style="background:var(--bg-2);border-radius:6px;height:24px;overflow:hidden;margin:12px 0">
+          <div id="fi-progress-bar" style="height:100%;background:var(--primary);width:0%;transition:width 0.3s"></div>
+        </div>
+        <div class="form-row">
+          <label>已处理</label>
+          <span id="fi-processed">0</span> / <span id="fi-total">0</span> 文件
+          <span style="margin-left:20px">总分块：<span id="fi-chunks">0</span></span>
+          <span id="fi-error" class="muted" style="margin-left:20px"></span>
+        </div>
+        <div style="margin-top:12px">
+          <button class="btn primary" id="fi-btn-start" onclick="startImportTask()">开始入库</button>
+          <button class="btn" id="fi-btn-pause" onclick="pauseImportTask()" style="display:none">暂停</button>
+          <button class="btn" id="fi-btn-resume" onclick="resumeImportTask()" style="display:none">继续</button>
+          <button class="btn ghost" onclick="deleteImportTask()">删除任务</button>
+        </div>
+      </div>
+      <div id="fi-progress-empty" class="empty">选择或创建任务后查看进度</div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h3>文件列表</h3>
+        <span id="fi-files-meta" class="hint">—</span>
+      </div>
+      <div class="form-row" style="margin-bottom:12px">
+        <input id="fi-search" placeholder="搜索文件名..." style="flex:1" onkeyup="searchImportFiles()"/>
+        <select id="fi-file-type" onchange="searchImportFiles()">
+          <option value="">全部类型</option>
+          <option value="pdf">PDF</option>
+          <option value="doc">Word (.doc)</option>
+          <option value="docx">Word (.docx)</option>
+          <option value="html">HTML</option>
+          <option value="txt">TXT</option>
+          <option value="md">Markdown</option>
+        </select>
+      </div>
+      <div id="fi-files-pager" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <button class="btn" id="fi-files-prev" onclick="fiFilesPrev()">上一页</button>
+        <span id="fi-files-page-info" style="font-size:12px;color:var(--muted)">第 1 页</span>
+        <button class="btn" id="fi-files-next" onclick="fiFilesNext()">下一页</button>
+      </div>
+      <table class="table small">
+        <thead><tr><th>文件名</th><th>类型</th><th>大小</th><th>状态</th><th>分块数</th><th>错误信息</th></tr></thead>
+        <tbody id="fi-files"><tr><td colspan="6" class="empty">选择任务查看文件列表</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -509,6 +617,7 @@ function route(){
   if (hash === 'dashboard') loadDashboard();
   if (hash === 'config') loadConfig();
   if (hash === 'ingest') refreshDocs();
+  if (hash === 'file-import') refreshImportTasks();
   if (hash === 'retrieve') loadRuntimeDefaults();
   if (hash === 'evaluate') { loadEvalHistory(); loadLatestEval(); }
   if (hash === 'monitor') loadMetrics();
@@ -1113,6 +1222,200 @@ async function loadLogs(){
         return `<tr><td class="mono">${ts}</td><td>${l.tenant_id}</td><td>${l.mode}</td><td>${q}</td><td class="mono">${l.latency_ms.toFixed(0)}ms</td><td>${l.retrieved_chunk_ids.length}</td><td>${l.cache_hit?'✓':''}</td></tr>`;
       }).join('') + '</tbody></table>';
   } catch (e) { toast('加载日志失败: ' + e.message, 'warn'); }
+}
+
+// ===== 文件入库 =====
+let fiCurrentTaskId = null;
+let fiFilesPage = 1;
+let fiProgressTimer = null;
+
+async function refreshImportTasks() {
+  const r = await fetch(API + '/api/file-import/tasks');
+  if (!r.ok) { toast('加载任务列表失败', 'bad'); return; }
+  const data = await r.json();
+  const tasks = data.data || [];
+  $('fi-tasks-meta').textContent = `共 ${tasks.length} 个任务`;
+  if (!tasks.length) {
+    $('fi-tasks').innerHTML = '<tr><td colspan="6" class="empty">暂无任务</td></tr>';
+    return;
+  }
+  $('fi-tasks').innerHTML = tasks.map(t => {
+    const statusClass = t.status === 'COMPLETED' ? 'ok' : (t.status === 'FAILED' ? 'warn' : (t.status === 'RUNNING' ? 'run' : ''));
+    const progress = t.total_files ? Math.round(t.processed_files / t.total_files * 100) : 0;
+    return `<tr>
+      <td><a class="link" onclick="selectImportTask(${t.id})">${esc(t.task_name)}</a></td>
+      <td><span class="tag ${statusClass}">${t.status}</span></td>
+      <td><div class="bar"><span style="width:${progress}%"></span></div> ${progress}%</td>
+      <td>${t.processed_files}/${t.total_files}</td>
+      <td>${t.total_chunks}</td>
+      <td><button class="link" onclick="selectImportTask(${t.id})">详情</button></td>
+    </tr>`;
+  }).join('');
+}
+
+async function createImportTask() {
+  const payload = {
+    taskName: $('fi-task-name').value,
+    scanPath: $('fi-scan-path').value,
+    collectionName: $('fi-collection').value,
+    vectorDimension: parseInt($('fi-dimension').value) || 512,
+    chunkSize: parseInt($('fi-chunk-size').value) || 800,
+    chunkOverlap: parseInt($('fi-chunk-overlap').value) || 100,
+    indexType: $('fi-index-type').value,
+  };
+  if (!payload.scanPath) { toast('请填写扫描路径', 'warn'); return; }
+  const r = await fetch(API + '/api/file-import/task', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  if (!r.ok) { toast('创建任务失败: ' + await readError(r), 'bad'); return; }
+  const data = await r.json();
+  toast(`任务创建成功，ID: ${data.data.taskId}`);
+  refreshImportTasks();
+  selectImportTask(data.data.taskId);
+}
+
+async function selectImportTask(taskId) {
+  fiCurrentTaskId = taskId;
+  await loadImportProgress();
+  await loadImportFiles();
+  if (fiProgressTimer) clearInterval(fiProgressTimer);
+  fiProgressTimer = setInterval(loadImportProgress, 2000);
+}
+
+async function loadImportProgress() {
+  if (!fiCurrentTaskId) return;
+  const r = await fetch(API + '/api/file-import/task/' + fiCurrentTaskId + '/progress');
+  if (!r.ok) { toast('加载进度失败', 'bad'); return; }
+  const data = await r.json();
+  const p = data.data;
+
+  $('fi-progress-panel').style.display = 'block';
+  $('fi-progress-empty').style.display = 'none';
+  $('fi-progress-meta').textContent = `任务 #${fiCurrentTaskId}`;
+
+  const statusClass = p.status === 'COMPLETED' ? 'ok' : (p.status === 'FAILED' ? 'warn' : (p.status === 'RUNNING' ? 'run' : ''));
+  $('fi-status').textContent = p.status;
+  $('fi-status').className = 'tag ' + statusClass;
+
+  const progressPercent = p.progressPercent || 0;
+  $('fi-progress-bar').style.width = progressPercent + '%';
+  $('fi-processed').textContent = p.processedFiles;
+  $('fi-total').textContent = p.totalFiles;
+  $('fi-chunks').textContent = p.totalChunks;
+  $('fi-current-file').textContent = p.currentFile || '—';
+  $('fi-error').textContent = p.errorMessage || '';
+
+  // 按钮状态
+  const isRunning = p.status === 'RUNNING';
+  const isPaused = p.status === 'PAUSED';
+  const isPending = p.status === 'PENDING';
+  const isCompleted = p.status === 'COMPLETED' || p.status === 'FAILED';
+
+  $('fi-btn-start').style.display = isPending ? 'inline-block' : 'none';
+  $('fi-btn-pause').style.display = isRunning ? 'inline-block' : 'none';
+  $('fi-btn-resume').style.display = isPaused ? 'inline-block' : 'none';
+
+  if (isCompleted && fiProgressTimer) {
+    clearInterval(fiProgressTimer);
+    fiProgressTimer = null;
+  }
+}
+
+async function startImportTask() {
+  if (!fiCurrentTaskId) return;
+  const r = await fetch(API + '/api/file-import/task/' + fiCurrentTaskId + '/start', { method: 'POST' });
+  if (!r.ok) { toast('启动任务失败: ' + await readError(r), 'bad'); return; }
+  toast('任务已启动');
+  await loadImportProgress();
+  if (!fiProgressTimer) fiProgressTimer = setInterval(loadImportProgress, 2000);
+}
+
+async function pauseImportTask() {
+  if (!fiCurrentTaskId) return;
+  const r = await fetch(API + '/api/file-import/task/' + fiCurrentTaskId + '/pause', { method: 'POST' });
+  if (!r.ok) { toast('暂停任务失败: ' + await readError(r), 'bad'); return; }
+  toast('任务已暂停');
+  await loadImportProgress();
+}
+
+async function resumeImportTask() {
+  if (!fiCurrentTaskId) return;
+  const r = await fetch(API + '/api/file-import/task/' + fiCurrentTaskId + '/resume', { method: 'POST' });
+  if (!r.ok) { toast('继续任务失败: ' + await readError(r), 'bad'); return; }
+  toast('任务已继续');
+  await loadImportProgress();
+  if (!fiProgressTimer) fiProgressTimer = setInterval(loadImportProgress, 2000);
+}
+
+async function deleteImportTask() {
+  if (!fiCurrentTaskId) return;
+  if (!confirm('确认删除此任务？')) return;
+  const r = await fetch(API + '/api/file-import/task/' + fiCurrentTaskId, { method: 'DELETE' });
+  if (!r.ok) { toast('删除任务失败: ' + await readError(r), 'bad'); return; }
+  toast('任务已删除');
+  fiCurrentTaskId = null;
+  if (fiProgressTimer) { clearInterval(fiProgressTimer); fiProgressTimer = null; }
+  $('fi-progress-panel').style.display = 'none';
+  $('fi-progress-empty').style.display = 'block';
+  refreshImportTasks();
+  $('fi-files').innerHTML = '<tr><td colspan="6" class="empty">选择任务查看文件列表</td></tr>';
+}
+
+async function loadImportFiles() {
+  if (!fiCurrentTaskId) return;
+  const keyword = $('fi-search').value;
+  const fileType = $('fi-file-type').value;
+  const params = new URLSearchParams({ page: fiFilesPage, size: 20 });
+  if (keyword) params.append('keyword', keyword);
+  if (fileType) params.append('fileType', fileType);
+
+  const r = await fetch(API + '/api/file-import/task/' + fiCurrentTaskId + '/files?' + params);
+  if (!r.ok) { toast('加载文件列表失败', 'bad'); return; }
+  const data = await r.json();
+
+  $('fi-files-meta').textContent = `共 ${data.total} 个文件`;
+  $('fi-files-page-info').textContent = `第 ${data.page} 页`;
+  $('fi-files-prev').disabled = fiFilesPage <= 1;
+  $('fi-files-next').disabled = data.data && data.data.length < 20;
+
+  if (!data.data || !data.data.length) {
+    $('fi-files').innerHTML = '<tr><td colspan="6" class="empty">暂无文件</td></tr>';
+    return;
+  }
+
+  $('fi-files').innerHTML = data.data.map(f => {
+    const statusClass = f.status === 'COMPLETED' ? 'ok' : (f.status === 'FAILED' ? 'warn' : (f.status === 'SKIPPED' ? '' : 'run'));
+    const sizeKB = (f.file_size / 1024).toFixed(1);
+    return `<tr>
+      <td title="${esc(f.file_path)}">${esc(f.file_name)}</td>
+      <td>${f.file_type}</td>
+      <td>${sizeKB} KB</td>
+      <td><span class="tag ${statusClass}">${f.status}</span></td>
+      <td>${f.chunk_count}</td>
+      <td class="muted small">${esc(f.error_message || '')}</td>
+    </tr>`;
+  }).join('');
+}
+
+function searchImportFiles() {
+  fiFilesPage = 1;
+  loadImportFiles();
+}
+
+function fiFilesPrev() {
+  if (fiFilesPage > 1) { fiFilesPage--; loadImportFiles(); }
+}
+
+function fiFilesNext() {
+  fiFilesPage++;
+  loadImportFiles();
+}
+
+function selectScanPath() {
+  const path = prompt('请输入扫描路径：', $('fi-scan-path').value || 'C:/Users/longlei/Desktop/files');
+  if (path) $('fi-scan-path').value = path;
 }
 
 // 初始化
