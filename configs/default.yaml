@@ -5,16 +5,28 @@ tenant:
   default: default
 
 embedder:
-  # 本地模型路径（离线部署时使用）
-  # 从 HuggingFace 下载 bge-small-zh-v1.5 后放到 models/ 目录
-  # provider: bge_small_zh
-  # model: models/bge-small-zh-v1.5
-  # dim: 512
+  # 使用本地模型（已包含在项目中，支持离线运行）
+  provider: bge_small_zh
+  model: models/bge-small-zh-v1.5
+  dim: 512
+  device: cpu
+
+  # 以下是其他选项：
+
+  # hashing（零依赖，仅测试用）
+  # provider: hashing
+  # dim: 128
+
+  # bge_m3（中英混合，需下载）
+  # provider: bge_m3
+  # model: BAAI/bge-m3
   # device: cpu
 
-  # 默认使用 hashing（零依赖，仅测试用）
-  provider: hashing
-  dim: 128
+  # openai（需 API）
+  # provider: openai
+  # model: text-embedding-3-large
+  # base_url: https://api.openai.com/v1
+  # api_key: ${OPENAI_API_KEY}
 
 vector_store:
   # 默认内存存储（零依赖）

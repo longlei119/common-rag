@@ -33,6 +33,6 @@ data/dureader_5k/
 *.db
 *.db/
 
-# 模型文件（太大不上传，但保留目录）
-models/*
-!models/.gitkeep
+# 模型文件已包含在项目中（用于离线部署）
+# 如需排除，可添加：
+# models/
