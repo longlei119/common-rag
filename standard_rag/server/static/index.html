@@ -210,6 +210,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         <select id="emb-provider">
           <optgroup label="本地（默认）">
             <option value="hashing">hashing（测试用，零下载）</option>
+            <option value="bge_small_zh">BGE-Small-ZH（中文，512维）</option>
             <option value="bge_m3">BGE-M3（中英混合）</option>
           </optgroup>
           <optgroup label="外网 API">
@@ -594,9 +595,9 @@ async function loadConfig(){
 async function saveConfig(){
   const embApiKey = $('emb-api-key').value;
   const llmApiKey = $('llm-api-key').value;
+  const embProvider = $('emb-provider').value;
   const payload = {
     embedder: {
-      provider: $('emb-provider').value,
       model: $('emb-model').value || null,
       dim: +$('emb-dim').value,
       device: $('emb-device').value,
@@ -610,6 +611,8 @@ async function saveConfig(){
     ingest: { chunk_size: +$('ig-chunk-size').value, chunk_overlap: +$('ig-chunk-overlap').value },
     retrieval: { top_k: +$('rt-top-k').value, rrf_k: +$('rt-rrf-k').value, mmr_lambda: +$('rt-mmr-lambda').value, use_mmr: $('rt-use-mmr').checked },
   };
+  // provider 非空时才更新
+  if (embProvider) payload.embedder.provider = embProvider;
   // 如果填写了 API key，则添加到 payload
   if (embApiKey) payload.embedder.api_key = embApiKey;
   if (llmApiKey) payload.llm.api_key = llmApiKey;
