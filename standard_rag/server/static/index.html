@@ -911,13 +911,18 @@ async function runAnswer(){
 }
 
 // ===== 评估中心 =====
+// 已预灌入的数据集，评估时跳过灌入
+const PRE_INGESTED_BENCHMARKS = ['dureader_5k'];
+
 async function runEval(benchmark){
   benchmark = benchmark || 'mini';
   $('eval-meta').textContent = '运行中...';
   $('eval-result').innerHTML = '<tr><td colspan="7" class="empty">运行中...</td></tr>';
   $('eval-samples').innerHTML = '<tr><td colspan="6" class="empty">运行中...</td></tr>';
   const t0 = performance.now();
-  const r = await fetch(API + '/admin/eval?benchmark=' + encodeURIComponent(benchmark) + '&top_k=10', { method: 'POST' });
+  // 已预灌入的数据集跳过灌入步骤
+  const skipIngest = PRE_INGESTED_BENCHMARKS.includes(benchmark) ? '&skip_ingest=true' : '';
+  const r = await fetch(API + '/admin/eval?benchmark=' + encodeURIComponent(benchmark) + '&top_k=10' + skipIngest);
   const dt = (performance.now() - t0).toFixed(0);
   if (!r.ok) { toast('评估失败: ' + (await r.text()), 'bad'); return; }
   const d = await r.json();

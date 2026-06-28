@@ -174,23 +174,52 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         return {"spans": rag.tracer.to_dict()}
 
     @app.get("/admin/eval")
-    def run_eval(benchmark: str = "mini", top_k: int = 10):
-        """跑 benchmark 评估，返回指标报告。支持 mini / mteb_zh / dureader / beir。"""
+    def run_eval(benchmark: str = "mini", top_k: int = 10, skip_ingest: bool = False, tenant_id: str | None = None):
+        """跑 benchmark 评估，返回指标报告。支持 mini / mteb_zh / dureader / dureader_5k。
+
+        Args:
+            benchmark: 数据集名称
+            top_k: 检索 top_k
+            skip_ingest: 是否跳过数据灌入（假设数据已灌入，适用于 dureader_5k 等大数据集）
+            tenant_id: 指定 tenant_id（默认为 eval_{benchmark}，dureader_5k 使用 default）
+        """
         bm = build_benchmark(benchmark)
         if bm is None:
             raise HTTPException(
                 status_code=400,
-                detail=f"未知 benchmark '{benchmark}'；支持：mini / mteb_zh / dureader",
+                detail=f"未知 benchmark '{benchmark}'；支持：mini / mteb_zh / dureader / dureader_5k",
             )
         try:
             corpus, queries, qrels = bm.load()
         except NotImplementedError as e:
             raise HTTPException(status_code=404, detail=str(e))
-        for doc_id, text in corpus.items():
-            rag.ingest_pipeline.ingest_document(Document(
-                doc_id=doc_id, source=f"{benchmark}://{doc_id}", mime="text/plain",
-                content=text, tenant_id="eval",
-            ))
+
+        # 确定 tenant_id
+        # dureader_5k 使用已灌入的 test512 数据（tenant_id=test512）
+        if tenant_id is None:
+            if benchmark == "dureader_5k":
+                tenant_id = "test512"
+            else:
+                tenant_id = f"eval_{benchmark}"
+
+        # 灌入数据（除非 skip_ingest=True 或 corpus 为空）
+        if not skip_ingest and corpus:
+            # 检查是否已灌入（避免重复）
+            import sqlite3
+            conn = sqlite3.connect(rag.meta_store._path)
+            cur = conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM docs WHERE tenant_id = ?", (tenant_id,))
+            existing_count = cur.fetchone()[0]
+            conn.close()
+
+            if existing_count < len(corpus):
+                # 需要灌入
+                for doc_id, text in corpus.items():
+                    rag.ingest_pipeline.ingest_document(Document(
+                        doc_id=doc_id, source=f"{benchmark}://{doc_id}", mime="text/plain",
+                        content=text, tenant_id=tenant_id,
+                    ))
+
         samples = [
             GoldenSample(query_id=qid, query=q, positive_doc_ids=qrels[qid])
             for qid, q in queries.items()
@@ -198,7 +227,7 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         ]
         runner = EvalRunner(
             retriever=rag.retriever, samples=samples,
-            top_k=top_k, tenant_id="eval",
+            top_k=top_k, tenant_id=tenant_id,
         )
         report = runner.run()
         return report.to_dict()
