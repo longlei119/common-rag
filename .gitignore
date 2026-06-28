@@ -25,3 +25,10 @@ uploads/
 config*.yaml
 *.yaml
 !configs/*.yaml
+
+# 大数据文件（不上传到 GitHub）
+data/dureader_corpus.json
+data/dureader_split/
+data/dureader_5k/
+*.db
+*.db/
