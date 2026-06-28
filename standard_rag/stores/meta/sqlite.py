@@ -70,6 +70,26 @@ class SQLiteMetaStore:
             conn.execute("ALTER TABLE docs ADD COLUMN doc_name TEXT")
         except sqlite3.OperationalError:
             pass  # 列已存在
+        # 评估结果表
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eval_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                benchmark TEXT NOT NULL,
+                num_samples INTEGER NOT NULL,
+                recall_at_5 REAL NOT NULL,
+                recall_at_10 REAL NOT NULL,
+                ndcg_at_10 REAL NOT NULL,
+                mrr_at_10 REAL NOT NULL,
+                latency_p50_ms REAL NOT NULL,
+                latency_p95_ms REAL NOT NULL,
+                per_sample TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_eval_benchmark ON eval_results(benchmark)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_eval_created ON eval_results(created_at DESC)")
         conn.commit()
 
     # ---- 文档 ----
@@ -190,6 +210,64 @@ class SQLiteMetaStore:
         ).fetchone()
         return row["n"] if row else 0
 
+    # ---- 评估结果 ----
+    def save_eval_result(self, benchmark: str, report: dict) -> int:
+        """保存评估结果，返回自增 ID（版本号）。"""
+        conn = self._conn()
+        cur = conn.execute(
+            """
+            INSERT INTO eval_results (benchmark, num_samples, recall_at_5, recall_at_10,
+                ndcg_at_10, mrr_at_10, latency_p50_ms, latency_p95_ms, per_sample)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                benchmark,
+                report["num_samples"],
+                report["recall_at_5"],
+                report["recall_at_10"],
+                report["ndcg_at_10"],
+                report["mrr_at_10"],
+                report["latency_p50_ms"],
+                report["latency_p95_ms"],
+                json.dumps(report.get("per_sample", []), ensure_ascii=False),
+            ),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+    def get_latest_eval_result(self, benchmark: str | None = None) -> dict[str, Any] | None:
+        """获取最近的评估结果。"""
+        conn = self._conn()
+        if benchmark:
+            row = conn.execute(
+                "SELECT * FROM eval_results WHERE benchmark=? ORDER BY created_at DESC LIMIT 1",
+                (benchmark,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM eval_results ORDER BY created_at DESC LIMIT 1"
+            ).fetchone()
+        return _row_to_eval(row) if row else None
+
+    def list_eval_results(self, benchmark: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        """列出评估历史记录。"""
+        conn = self._conn()
+        if benchmark:
+            rows = conn.execute(
+                "SELECT id, benchmark, num_samples, recall_at_5, recall_at_10, ndcg_at_10, "
+                "mrr_at_10, latency_p50_ms, latency_p95_ms, created_at "
+                "FROM eval_results WHERE benchmark=? ORDER BY created_at DESC LIMIT ?",
+                (benchmark, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, benchmark, num_samples, recall_at_5, recall_at_10, ndcg_at_10, "
+                "mrr_at_10, latency_p50_ms, latency_p95_ms, created_at "
+                "FROM eval_results ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [_row_to_eval_summary(r) for r in rows]
+
 
 def _row_to_doc(row: sqlite3.Row) -> dict[str, Any]:
     return {
@@ -219,4 +297,35 @@ def _row_to_chunk(row: sqlite3.Row) -> dict[str, Any]:
         "access_groups": json.loads(row["access_groups"] or "[]"),
         "meta": json.loads(row["meta"] or "{}"),
         "is_table": bool(row["is_table"]),
+    }
+
+
+def _row_to_eval(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "benchmark": row["benchmark"],
+        "num_samples": row["num_samples"],
+        "recall_at_5": row["recall_at_5"],
+        "recall_at_10": row["recall_at_10"],
+        "ndcg_at_10": row["ndcg_at_10"],
+        "mrr_at_10": row["mrr_at_10"],
+        "latency_p50_ms": row["latency_p50_ms"],
+        "latency_p95_ms": row["latency_p95_ms"],
+        "per_sample": json.loads(row["per_sample"] or "[]"),
+        "created_at": row["created_at"],
+    }
+
+
+def _row_to_eval_summary(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "benchmark": row["benchmark"],
+        "num_samples": row["num_samples"],
+        "recall_at_5": row["recall_at_5"],
+        "recall_at_10": row["recall_at_10"],
+        "ndcg_at_10": row["ndcg_at_10"],
+        "mrr_at_10": row["mrr_at_10"],
+        "latency_p50_ms": row["latency_p50_ms"],
+        "latency_p95_ms": row["latency_p95_ms"],
+        "created_at": row["created_at"],
     }

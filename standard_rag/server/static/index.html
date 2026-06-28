@@ -385,8 +385,15 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
     <div class="card">
       <div class="card-head"><h3>评估结果</h3><span id="eval-meta" class="hint">尚未运行</span></div>
       <table class="table">
-        <thead><tr><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50 (ms)</th><th>P95 (ms)</th></tr></thead>
-        <tbody id="eval-result"><tr><td colspan="7" class="empty">尚未运行</td></tr></tbody>
+        <thead><tr><th>版本</th><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50 (ms)</th><th>P95 (ms)</th><th>时间</th></tr></thead>
+        <tbody id="eval-result"><tr><td colspan="9" class="empty">尚未运行</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>评估历史</h3><span id="eval-history-meta" class="hint">—</span></div>
+      <table class="table">
+        <thead><tr><th>版本</th><th>数据集</th><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50</th><th>P95</th><th>时间</th></tr></thead>
+        <tbody id="eval-history"><tr><td colspan="10" class="empty">加载中...</td></tr></tbody>
       </table>
     </div>
     <div class="card">
@@ -502,7 +509,7 @@ function route(){
   if (hash === 'config') loadConfig();
   if (hash === 'ingest') refreshDocs();
   if (hash === 'retrieve') loadRuntimeDefaults();
-  if (hash === 'evaluate') {}
+  if (hash === 'evaluate') { loadEvalHistory(); loadLatestEval(); }
   if (hash === 'monitor') loadMetrics();
 }
 window.route = route;  // 暴露到全局
@@ -924,7 +931,7 @@ const PRE_INGESTED_BENCHMARKS = ['dureader_5k'];
 async function runEval(benchmark){
   benchmark = benchmark || 'mini';
   $('eval-meta').textContent = '运行中...';
-  $('eval-result').innerHTML = '<tr><td colspan="7" class="empty">运行中...</td></tr>';
+  $('eval-result').innerHTML = '<tr><td colspan="9" class="empty">运行中...</td></tr>';
   $('eval-samples').innerHTML = '<tr><td colspan="6" class="empty">运行中...</td></tr>';
   const t0 = performance.now();
   // 已预灌入的数据集跳过灌入步骤
@@ -933,8 +940,17 @@ async function runEval(benchmark){
   const dt = (performance.now() - t0).toFixed(0);
   if (!r.ok) { toast('评估失败: ' + (await r.text()), 'bad'); return; }
   const d = await r.json();
-  $('eval-meta').textContent = `${benchmark} · ${dt} ms`;
+  renderEvalResult(d, dt);
+  // 刷新历史记录
+  loadEvalHistory();
+  toast(`评估完成：Recall@10=${d.recall_at_10}`);
+}
+
+function renderEvalResult(d, dt){
+  const createdAt = d.created_at || new Date().toISOString();
+  $('eval-meta').textContent = `v${d.id || '-'} · ${d.benchmark || '-'} · ${dt} ms · ${createdAt}`;
   $('eval-result').innerHTML = `<tr>
+    <td>v${d.id || '-'}</td>
     <td>${d.num_samples}</td>
     <td>${d.recall_at_5}</td>
     <td>${d.recall_at_10}</td>
@@ -942,6 +958,7 @@ async function runEval(benchmark){
     <td>${d.mrr_at_10}</td>
     <td>${d.latency_p50_ms}</td>
     <td>${d.latency_p95_ms}</td>
+    <td>${createdAt}</td>
   </tr>`;
   $('eval-samples').innerHTML = (d.per_sample||[]).map(s => `
     <tr>
@@ -952,7 +969,42 @@ async function runEval(benchmark){
       <td>${s.recall_at_10}</td>
       <td>${esc((s.hit_doc_ids||[]).join(', '))}</td>
     </tr>`).join('');
-  toast(`评估完成：Recall@10=${d.recall_at_10}`);
+}
+
+async function loadEvalHistory(benchmark){
+  const url = API + '/admin/eval/history?limit=10' + (benchmark ? '&benchmark=' + benchmark : '');
+  const r = await fetch(url);
+  if (!r.ok) { $('eval-history').innerHTML = '<tr><td colspan="10" class="empty">加载失败</td></tr>'; return; }
+  const data = await r.json();
+  if (!data.results || !data.results.length) {
+    $('eval-history').innerHTML = '<tr><td colspan="10" class="empty">暂无评估记录</td></tr>';
+    $('eval-history-meta').textContent = '暂无记录';
+    return;
+  }
+  $('eval-history-meta').textContent = `共 ${data.results.length} 条记录`;
+  $('eval-history').innerHTML = data.results.map(h => `
+    <tr>
+      <td>v${h.id}</td>
+      <td>${esc(h.benchmark)}</td>
+      <td>${h.num_samples}</td>
+      <td>${h.recall_at_5}</td>
+      <td>${h.recall_at_10}</td>
+      <td>${h.ndcg_at_10}</td>
+      <td>${h.mrr_at_10}</td>
+      <td>${h.latency_p50_ms}</td>
+      <td>${h.latency_p95_ms}</td>
+      <td>${h.created_at}</td>
+    </tr>`).join('');
+}
+
+async function loadLatestEval(benchmark){
+  try {
+    const url = API + '/admin/eval/latest' + (benchmark ? '?benchmark=' + benchmark : '');
+    const r = await fetch(url);
+    if (!r.ok) { return; }
+    const d = await r.json();
+    renderEvalResult(d, 0);
+  } catch (e) {}
 }
 
 // ===== Golden Dataset =====

@@ -230,7 +230,27 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
             top_k=top_k, tenant_id=tenant_id,
         )
         report = runner.run()
-        return report.to_dict()
+        result = report.to_dict()
+
+        # 保存评估结果到数据库
+        eval_id = rag.meta_store.save_eval_result(benchmark, result)
+        result["id"] = eval_id
+
+        return result
+
+    @app.get("/admin/eval/history")
+    def list_eval_history(benchmark: str | None = None, limit: int = 20):
+        """列出评估历史记录。"""
+        results = rag.meta_store.list_eval_results(benchmark, limit)
+        return {"results": results, "total": len(results)}
+
+    @app.get("/admin/eval/latest")
+    def get_eval_latest(benchmark: str | None = None):
+        """获取最近的评估结果。"""
+        result = rag.meta_store.get_latest_eval_result(benchmark)
+        if result is None:
+            raise HTTPException(status_code=404, detail="暂无评估记录")
+        return result
 
     @app.get("/admin/golden")
     def list_golden(benchmark: str = "dureader", page: int = 1, page_size: int = 20):
