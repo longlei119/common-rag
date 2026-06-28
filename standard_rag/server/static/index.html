@@ -566,6 +566,7 @@ async function loadConfig(){
   $('emb-device').value = c.embedder.device || 'cpu';
   $('emb-base-url').value = c.embedder.base_url || '';
   $('emb-api-key').value = '';
+  $('emb-api-key').placeholder = c.embedder.api_key ? '(已保存)' : '外网 provider 时启用';
   $('vs-provider').value = c.vector_store.provider;
   $('vs-uri').value = c.vector_store.uri || '';
   $('vs-prefix').value = c.vector_store.collection_prefix;
@@ -578,6 +579,7 @@ async function loadConfig(){
   $('llm-model').value = c.llm.model || '';
   $('llm-base-url').value = c.llm.base_url || '';
   $('llm-api-key').value = '';
+  $('llm-api-key').placeholder = c.llm.api_key ? '(已保存)' : '';
   $('ag-max-steps').value = c.agent.max_steps;
   $('ag-conf').value = c.agent.conf_thresh;
   $('ig-chunk-size').value = c.ingest.chunk_size;
