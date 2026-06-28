@@ -31,7 +31,7 @@ def build_vector_store(s: Settings) -> VectorStore:
         from standard_rag.stores.vector.milvus import MilvusVectorStore
         return MilvusVectorStore(
             uri=s.vector_store.uri or "localhost:19530",
-            token=s.vector_store.token.get_secret_value() if s.vector_store.token else None,
+            token=s.vector_store.token or None,
             collection_name=collection,
             dim=s.embedder.dim,
         )
@@ -66,19 +66,17 @@ def build_llm(s: Settings) -> LLM | None:
         return StubLLM()
     if p == "doubao":
         from standard_rag.llm.doubao import DoubaoLLM
-        api_key = s.llm.api_key.get_secret_value() if s.llm.api_key else None
         return DoubaoLLM(
             model=s.llm.model or "doubao-pro-32k",
             base_url=s.llm.base_url or "https://ark.cn-beijing.volces.com/api/v3",
-            api_key=api_key,
+            api_key=s.llm.api_key or None,
         )
     if p in {"openai_compat", "openai"}:
         from standard_rag.llm.openai_compat import OpenAICompatLLM
-        api_key = s.llm.api_key.get_secret_value() if s.llm.api_key else None
         return OpenAICompatLLM(
             model=s.llm.model or "gpt-4",
             base_url=s.llm.base_url or "https://api.openai.com/v1",
-            api_key=api_key,
+            api_key=s.llm.api_key or None,
         )
     raise ValueError(
         f"未知的 LLM provider: {p}\n"
@@ -96,7 +94,7 @@ def build_reranker_from_config(s: Settings) -> Reranker | None:
     if s.reranker.model:
         kwargs["model"] = s.reranker.model
     if s.reranker.api_key:
-        kwargs["api_key"] = s.reranker.api_key.get_secret_value()
+        kwargs["api_key"] = s.reranker.api_key
     try:
         from standard_rag.retrieval.reranker import build_reranker
         return build_reranker(p, **kwargs)

@@ -9,7 +9,7 @@ import io
 from typing import Any, Optional
 
 import yaml
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,13 +23,13 @@ class EmbedderConfig(BaseModel):
     dim: int = 128                       # 仅 hashing 用
     device: str = "cpu"                  # cpu | cuda
     base_url: str | None = None
-    api_key: SecretStr | None = None
+    api_key: str | None = None
 
 
 class VectorStoreConfig(BaseModel):
     provider: str = "inmemory"           # inmemory | chroma | milvus
     uri: str | None = None               # chroma: 持久化路径；milvus: host:port
-    token: SecretStr | None = None       # milvus: Zilliz Cloud token
+    token: str | None = None             # milvus: Zilliz Cloud token
     collection_prefix: str = "stdrag_"
     collection_name: str | None = None   # 直接指定集合名（优先于 prefix）
 
@@ -45,7 +45,7 @@ class RerankerConfig(BaseModel):
     provider: str | None = None          # None=不启用 | bge_reranker_v2_m3 | cohere | token_overlap
     model: str | None = None
     top_k: int = 20
-    api_key: SecretStr | None = None     # cohere reranker 用
+    api_key: str | None = None           # cohere reranker 用
 
 
 class LLMConfig(BaseModel):
@@ -53,7 +53,7 @@ class LLMConfig(BaseModel):
     provider: str | None = "stub"
     model: str | None = None
     base_url: str | None = None
-    api_key: SecretStr | None = None
+    api_key: str | None = None
 
 
 class RetrievalConfig(BaseModel):
