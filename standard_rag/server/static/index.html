@@ -1255,15 +1255,15 @@ async function refreshImportTasks() {
 
 async function createImportTask() {
   const payload = {
-    taskName: $('fi-task-name').value,
-    scanPath: $('fi-scan-path').value,
-    collectionName: $('fi-collection').value,
-    vectorDimension: parseInt($('fi-dimension').value) || 512,
-    chunkSize: parseInt($('fi-chunk-size').value) || 800,
-    chunkOverlap: parseInt($('fi-chunk-overlap').value) || 100,
-    indexType: $('fi-index-type').value,
+    task_name: $('fi-task-name').value,
+    scan_path: $('fi-scan-path').value,
+    collection_name: $('fi-collection').value,
+    vector_dimension: parseInt($('fi-dimension').value) || 512,
+    chunk_size: parseInt($('fi-chunk-size').value) || 800,
+    chunk_overlap: parseInt($('fi-chunk-overlap').value) || 100,
+    index_type: $('fi-index-type').value,
   };
-  if (!payload.scanPath) { toast('请填写扫描路径', 'warn'); return; }
+  if (!payload.scan_path) { toast('请填写扫描路径', 'warn'); return; }
   const r = await fetch(API + '/api/file-import/task', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
