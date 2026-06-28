@@ -35,7 +35,12 @@ def build_vector_store(s: Settings) -> VectorStore:
             collection_name=collection,
             dim=s.embedder.dim,
         )
-    return InMemoryVectorStore()
+    # 不允许降级到内存模式，必须明确配置
+    raise ValueError(
+        f"未知的向量库 provider: {p}\n"
+        f"支持的 provider: inmemory, chroma, milvus\n"
+        f"请在配置文件中明确指定 vector_store.provider"
+    )
 
 
 def build_keyword_store(s: Settings) -> KeywordStore:
@@ -46,7 +51,11 @@ def build_keyword_store(s: Settings) -> KeywordStore:
         from standard_rag.stores.keyword.elasticsearch import ElasticsearchKeywordStore
         hosts = [s.keyword_store.uri] if s.keyword_store.uri else None
         return ElasticsearchKeywordStore(index_prefix=s.vector_store.collection_prefix, hosts=hosts)
-    return InMemoryBM25Store(k1=s.keyword_store.k1, b=s.keyword_store.b)
+    raise ValueError(
+        f"未知的关键词库 provider: {p}\n"
+        f"支持的 provider: bm25, elasticsearch\n"
+        f"请在配置文件中明确指定 keyword_store.provider"
+    )
 
 
 def build_llm(s: Settings) -> LLM | None:
@@ -71,8 +80,11 @@ def build_llm(s: Settings) -> LLM | None:
             base_url=s.llm.base_url or "https://api.openai.com/v1",
             api_key=api_key,
         )
-    # fallback to stub
-    return StubLLM()
+    raise ValueError(
+        f"未知的 LLM provider: {p}\n"
+        f"支持的 provider: stub, doubao, openai_compat, openai\n"
+        f"如不需要 LLM，请设置 llm.provider: null"
+    )
 
 
 def build_reranker_from_config(s: Settings) -> Reranker | None:
