@@ -138,9 +138,25 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         return {"deleted": n}
 
     @app.get("/docs")
-    def list_docs(tenant_id: str | None = None, page: int = 1, page_size: int = 20):
-        """列出所有文档（分页，从 SQLite 元数据查询）。"""
-        result = rag.meta_store.list_docs(tenant_id, page=page, page_size=page_size)
+    def list_docs(
+        tenant_id: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+        keyword: str | None = None,
+        file_type: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ):
+        """列出所有文档（分页，支持搜索筛选）。"""
+        result = rag.meta_store.list_docs(
+            tenant_id,
+            page=page,
+            page_size=page_size,
+            keyword=keyword,
+            file_type=file_type,
+            start_date=start_date,
+            end_date=end_date,
+        )
         # 补充 chunk_count
         for d in result["docs"]:
             d["chunk_count"] = rag.meta_store.count_chunks(d["doc_id"])

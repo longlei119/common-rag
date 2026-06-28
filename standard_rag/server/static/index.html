@@ -163,7 +163,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   <nav class="menu">
     <a class="menu-item active" data-page="dashboard" href="#dashboard"><span class="mi">◎</span>总览</a>
     <a class="menu-item" data-page="config" href="#config"><span class="mi">⚙</span>配置管理</a>
-    <a class="menu-item" data-page="ingest" href="#ingest"><span class="mi">⬆</span>文档入库</a>
+    <a class="menu-item" data-page="ingest" href="#ingest"><span class="mi">📄</span>文档管理</a>
     <a class="menu-item" data-page="file-import" href="#file-import"><span class="mi">📁</span>文件入库</a>
     <a class="menu-item" data-page="retrieve" href="#retrieve"><span class="mi">⌕</span>检索调试</a>
     <a class="menu-item" data-page="evaluate" href="#evaluate"><span class="mi">✓</span>评估中心</a>
@@ -262,46 +262,38 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
     </div>
   </section>
 
-  <!-- 文档入库 -->
+  <!-- 文档管理 -->
   <section class="page" id="page-ingest">
     <header class="page-head">
-      <h1>文档入库</h1>
-      <div class="actions"><button class="btn primary" onclick="refreshDocs()">刷新列表</button></div>
-    </header>
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-head"><h3>上传文档</h3></div>
-        <div class="dropzone" id="dropzone">
-          <div class="dz-icon">⬆</div>
-          <div class="dz-text">点击选择文件，或拖拽到此处</div>
-          <div class="dz-sub">支持 PDF / Word / Excel / PPT / Markdown / HTML / 代码 / Notebook</div>
-          <input type="file" id="file-input" multiple style="display:none"/>
-        </div>
-        <div class="form-row">
-          <label>文件路径</label>
-          <input id="ingest-source" placeholder="或直接输入文件路径"/>
-          <button class="btn primary" onclick="ingestSource()">入库</button>
-        </div>
-        <div class="form-row">
-          <label>租户</label>
-          <input id="ingest-tenant" value="default"/>
-          <label>访问组</label>
-          <input id="ingest-groups" placeholder="逗号分隔，如 team_eng"/>
-        </div>
-        <div class="form-row">
-          <label>知识库 ID</label>
-          <input id="ingest-kb" placeholder="如 kb_finance"/>
-        </div>
+      <h1>文档管理</h1>
+      <div class="actions">
+        <button class="btn primary" onclick="openUploadModal()">录入文档</button>
+        <button class="btn ghost" onclick="refreshDocs()">刷新</button>
       </div>
-      <div class="card">
-        <div class="card-head"><h3>入库流水线</h3></div>
-        <ol class="pipeline">
-          <li class="done">解析 <span class="step-meta">LoaderRouter</span></li>
-          <li class="done">切分 <span class="step-meta">ChunkerRouter（按 mime 路由）</span></li>
-          <li class="done">向量化 <span class="step-meta">Embedder</span></li>
-          <li class="done">入库 <span class="step-meta">VectorStore + KeywordStore</span></li>
-        </ol>
-        <div class="hint">增量更新：同 doc_id 先删后灌。</div>
+    </header>
+    <div class="card">
+      <div class="card-head"><h3>搜索筛选</h3></div>
+      <div class="form-row">
+        <label>名称</label>
+        <input id="docs-search-name" placeholder="搜索文档名称..." style="flex:2" onkeyup="debounceRefreshDocs()"/>
+        <label>类型</label>
+        <select id="docs-search-type" onchange="refreshDocs()" style="min-width:120px">
+          <option value="">全部类型</option>
+          <option value="pdf">PDF</option>
+          <option value="doc">Word (.doc)</option>
+          <option value="docx">Word (.docx)</option>
+          <option value="html">HTML</option>
+          <option value="md">Markdown</option>
+          <option value="txt">TXT</option>
+          <option value="json">JSON</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>时间范围</label>
+        <input id="docs-search-start" type="date" onchange="refreshDocs()"/>
+        <span style="color:var(--muted)">至</span>
+        <input id="docs-search-end" type="date" onchange="refreshDocs()"/>
+        <button class="btn ghost" onclick="clearDocsFilter()">清除筛选</button>
       </div>
     </div>
     <div class="card">
@@ -314,11 +306,42 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         <span style="font-size:11px;color:var(--muted)">条/页</span>
       </div>
       <table class="table">
-        <thead><tr><th>doc_id</th><th>来源</th><th>租户</th><th>Chunks</th><th>操作</th></tr></thead>
-        <tbody id="ingest-docs"><tr><td colspan="5" class="empty">加载中...</td></tr></tbody>
+        <thead><tr><th>文档名称</th><th>来源</th><th>类型</th><th>租户</th><th>更新时间</th><th>操作</th></tr></thead>
+        <tbody id="ingest-docs"><tr><td colspan="6" class="empty">加载中...</td></tr></tbody>
       </table>
     </div>
   </section>
+
+  <!-- 上传文档弹窗 -->
+  <aside class="drawer" id="upload-modal">
+    <div class="drawer-mask" onclick="closeUploadModal()"></div>
+    <div class="drawer-panel" style="width:480px">
+      <header class="drawer-head">
+        <div><h2>录入文档</h2><div class="dd-sub">支持多种文件格式</div></div>
+        <button class="btn ghost" onclick="closeUploadModal()">关闭</button>
+      </header>
+      <div class="drawer-body">
+        <div class="dropzone" id="modal-dropzone" style="margin-bottom:16px">
+          <div class="dz-icon">⬆</div>
+          <div class="dz-text">点击选择文件，或拖拽到此处</div>
+          <div class="dz-sub">PDF / Word / HTML / Markdown / TXT / JSON</div>
+          <input type="file" id="modal-file-input" multiple style="display:none"/>
+        </div>
+        <div class="form-row">
+          <label>租户</label>
+          <input id="modal-tenant" value="default" style="flex:1"/>
+        </div>
+        <div class="form-row">
+          <label>访问组</label>
+          <input id="modal-groups" placeholder="逗号分隔，如 team_eng" style="flex:1"/>
+        </div>
+        <div style="margin-top:16px;text-align:right">
+          <button class="btn" onclick="closeUploadModal()">取消</button>
+          <button class="btn primary" onclick="uploadModalFiles()">上传入库</button>
+        </div>
+      </div>
+    </div>
+  </aside>
 
   <!-- 文件入库 -->
   <section class="page" id="page-file-import">
@@ -755,44 +778,88 @@ let docsPage = 1;
 let docsTotal = 0;
 let docsTotalPages = 0;
 
-const dropzone = $('dropzone');
-const fileInput = $('file-input');
-dropzone.addEventListener('click', () => fileInput.click());
-dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.style.borderColor = 'var(--primary)'; });
-dropzone.addEventListener('dragleave', () => { dropzone.style.borderColor = ''; });
-dropzone.addEventListener('drop', e => {
-  e.preventDefault();
-  dropzone.style.borderColor = '';
-  if (e.dataTransfer.files.length) ingestFiles(e.dataTransfer.files);
-});
-fileInput.addEventListener('change', () => {
-  if (fileInput.files.length) ingestFiles(fileInput.files);
-  fileInput.value = '';
-});
-async function uploadOne(file){
-  const fd = new FormData();
-  fd.append('file', file);
-  const r = await fetch(API + '/upload', { method: 'POST', body: fd });
-  if (!r.ok) throw new Error('上传失败: ' + await r.text());
-  return await r.json();
+// ===== 文档管理 =====
+let docsPage = 1;
+let docsTotal = 0;
+let docsTotalPages = 0;
+let docsSearchTimeout = null;
+
+// 搜索防抖
+function debounceRefreshDocs() {
+  if (docsSearchTimeout) clearTimeout(docsSearchTimeout);
+  docsSearchTimeout = setTimeout(() => {
+    docsPage = 1;
+    refreshDocs();
+  }, 300);
 }
-async function ingestFiles(fileList){
-  const files = Array.from(fileList);
-  if (!files.length) return;
-  const tenant = $('ingest-tenant').value.trim() || 'default';
-  const groups = $('ingest-groups').value.trim().split(',').map(s=>s.trim()).filter(Boolean);
-  const kb = $('ingest-kb').value.trim();
-  const meta = kb ? { kb_id: kb } : null;
+
+// 清除筛选
+function clearDocsFilter() {
+  $('docs-search-name').value = '';
+  $('docs-search-type').value = '';
+  $('docs-search-start').value = '';
+  $('docs-search-end').value = '';
+  docsPage = 1;
+  refreshDocs();
+}
+
+// 打开上传弹窗
+function openUploadModal() {
+  $('upload-modal').classList.add('open');
+}
+
+// 关闭上传弹窗
+function closeUploadModal() {
+  $('upload-modal').classList.remove('open');
+}
+
+// 弹窗内的拖拽上传
+const modalDropzone = $('modal-dropzone');
+const modalFileInput = $('modal-file-input');
+if (modalDropzone && modalFileInput) {
+  modalDropzone.addEventListener('click', () => modalFileInput.click());
+  modalDropzone.addEventListener('dragover', e => { e.preventDefault(); modalDropzone.style.borderColor = 'var(--primary)'; });
+  modalDropzone.addEventListener('dragleave', () => { modalDropzone.style.borderColor = ''; });
+  modalDropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    modalDropzone.style.borderColor = '';
+    if (e.dataTransfer.files.length) uploadModalFiles(e.dataTransfer.files);
+  });
+  modalFileInput.addEventListener('change', () => {
+    if (modalFileInput.files.length) uploadModalFiles(modalFileInput.files);
+    modalFileInput.value = '';
+  });
+}
+
+// 弹窗上传入库
+async function uploadModalFiles(fileList) {
+  const files = fileList ? Array.from(fileList) : Array.from($('modal-file-input').files || []);
+  if (!files.length) { toast('请选择文件', 'warn'); return; }
+
+  const tenant = $('modal-tenant').value.trim() || 'default';
+  const groups = $('modal-groups').value.trim().split(',').map(s=>s.trim()).filter(Boolean);
+
   toast(`正在上传 ${files.length} 个文件...`);
   let ok = 0, fail = 0;
-  for (const file of files){
+
+  for (const file of files) {
     try {
-      const up = await uploadOne(file);
-      const r = await fetch(API + '/ingest', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ source: up.source, tenant_id: tenant, access_groups: groups, meta }) });
+      const fd = new FormData();
+      fd.append('file', file);
+      const up = await fetch(API + '/upload', { method: 'POST', body: fd });
+      if (!up.ok) throw new Error('上传失败');
+      const upData = await up.json();
+
+      const r = await fetch(API + '/ingest', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ source: upData.source, tenant_id: tenant, access_groups: groups })
+      });
+
       if (r.ok) {
         const d = await r.json();
         ok++;
-        toast(`${file.name} → ${d.doc_id} · ${d.chunk_count} chunks`);
+        toast(`${file.name} 入库成功 (${d.chunk_count} chunks)`);
       } else {
         fail++;
         toast(`${file.name} 入库失败: ${await r.text()}`, 'bad');
@@ -802,28 +869,30 @@ async function ingestFiles(fileList){
       toast(`${file.name} 上传失败: ${e.message}`, 'bad');
     }
   }
+
   toast(`完成：成功 ${ok} / 失败 ${fail}`, fail ? 'warn' : '');
+  closeUploadModal();
   refreshDocs();
 }
-async function ingestSource(){
-  const source = $('ingest-source').value.trim();
-  if (!source) { toast('请填写文件路径', 'warn'); return; }
-  const tenant = $('ingest-tenant').value.trim() || 'default';
-  const groups = $('ingest-groups').value.trim().split(',').map(s=>s.trim()).filter(Boolean);
-  const kb = $('ingest-kb').value.trim();
-  const meta = kb ? { kb_id: kb } : null;
-  const r = await fetch(API + '/ingest', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ source, tenant_id: tenant, access_groups: groups, meta }) });
-  if (r.ok) {
-    const d = await r.json();
-    toast(`入库成功：${d.doc_id} · ${d.chunk_count} chunks`);
-    refreshDocs();
-  } else {
-    toast('入库失败: ' + (await r.text()), 'bad');
-  }
-}
-async function refreshDocs(){
+
+async function refreshDocs() {
   const pageSize = +$('docs-page-size').value || 20;
-  const r = await fetch(API + '/docs?page=' + docsPage + '&page_size=' + pageSize);
+  const searchName = $('docs-search-name').value.trim();
+  const searchType = $('docs-search-type').value;
+  const searchStart = $('docs-search-start').value;
+  const searchEnd = $('docs-search-end').value;
+
+  // 构建查询参数
+  const params = new URLSearchParams({
+    page: docsPage,
+    page_size: pageSize
+  });
+  if (searchName) params.append('keyword', searchName);
+  if (searchType) params.append('file_type', searchType);
+  if (searchStart) params.append('start_date', searchStart);
+  if (searchEnd) params.append('end_date', searchEnd);
+
+  const r = await fetch(API + '/docs?' + params);
   const data = await r.json();
   const docs = data.docs || [];
   docsTotal = data.total || 0;
@@ -836,25 +905,37 @@ async function refreshDocs(){
   $('docs-next').disabled = docsPage >= docsTotalPages;
 
   if (!docs.length) {
-    $('ingest-docs').innerHTML = '<tr><td colspan="5" class="empty">暂无文档</td></tr>';
+    $('ingest-docs').innerHTML = '<tr><td colspan="6" class="empty">暂无文档</td></tr>';
     return;
   }
-  $('ingest-docs').innerHTML = docs.map(d => `
-    <tr>
-      <td class="mono" style="font-family:ui-monospace,Consolas,monospace;font-size:11px">${esc(d.doc_id)}</td>
-      <td>${esc(d.source||'—')}</td>
+
+  $('ingest-docs').innerHTML = docs.map(d => {
+    // 从 source 提取文件名
+    const fileName = d.source ? d.source.split('/').pop().split('\\').pop() : d.doc_id;
+    // 从 mime 提取类型
+    const fileType = d.mime ? d.mime.split('/').pop() : '—';
+    // 格式化时间
+    const updateTime = d.updated_at ? d.updated_at.split('T')[0] : '—';
+    return `<tr>
+      <td>${esc(fileName)}</td>
+      <td class="muted small" title="${esc(d.source||'')}">${esc((d.source||'').slice(0,40))}${(d.source||'').length>40?'...':''}</td>
+      <td>${esc(fileType)}</td>
       <td>${esc(d.tenant_id)}</td>
-      <td>${d.chunk_count}</td>
+      <td>${updateTime}</td>
       <td><button class="link" onclick="openDocDrawer('${esc(d.doc_id)}')">详情</button> <button class="link" onclick="deleteDoc('${esc(d.doc_id)}')">删除</button></td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
-function docsPrev(){
+
+function docsPrev() {
   if (docsPage > 1) { docsPage--; refreshDocs(); }
 }
-function docsNext(){
+
+function docsNext() {
   if (docsPage < docsTotalPages) { docsPage++; refreshDocs(); }
 }
-async function deleteDoc(docId){
+
+async function deleteDoc(docId) {
   if (!confirm(`确认删除 ${docId}？`)) return;
   const r = await fetch(API + '/docs/' + encodeURIComponent(docId), { method: 'DELETE' });
   if (r.ok) { toast(`已删除 ${docId}`); refreshDocs(); }

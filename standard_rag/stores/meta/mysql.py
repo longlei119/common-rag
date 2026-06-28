@@ -205,30 +205,57 @@ class MySQLMetaStore:
         row = cursor.fetchone()
         return _row_to_doc(row) if row else None
 
-    def list_docs(self, tenant_id: str | None = None, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+    def list_docs(
+        self,
+        tenant_id: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+        keyword: str | None = None,
+        file_type: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> dict[str, Any]:
         conn = self._conn()
         cursor = conn.cursor()
         offset = (page - 1) * page_size
 
-        # 查询总数
+        # 构建查询条件
+        where_clauses = []
+        params = []
+
         if tenant_id:
-            cursor.execute("SELECT COUNT(*) AS n FROM docs WHERE tenant_id=%s", (tenant_id,))
-        else:
-            cursor.execute("SELECT COUNT(*) AS n FROM docs")
+            where_clauses.append("tenant_id=%s")
+            params.append(tenant_id)
+
+        if keyword:
+            where_clauses.append("(doc_name LIKE %s OR source LIKE %s)")
+            params.extend([f"%{keyword}%", f"%{keyword}%"])
+
+        if file_type:
+            where_clauses.append("mime LIKE %s")
+            params.append(f"%{file_type}")
+
+        if start_date:
+            where_clauses.append("updated_at >= %s")
+            params.append(start_date)
+
+        if end_date:
+            where_clauses.append("updated_at <= %s")
+            params.append(end_date + " 23:59:59")
+
+        where_sql = "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
+
+        # 查询总数
+        cursor.execute(f"SELECT COUNT(*) AS n FROM docs {where_sql}", params)
         count_row = cursor.fetchone()
         total = count_row["n"] if count_row else 0
 
         # 查询列表
-        if tenant_id:
-            cursor.execute(
-                "SELECT * FROM docs WHERE tenant_id=%s ORDER BY updated_at DESC LIMIT %s OFFSET %s",
-                (tenant_id, page_size, offset),
-            )
-        else:
-            cursor.execute(
-                "SELECT * FROM docs ORDER BY updated_at DESC LIMIT %s OFFSET %s",
-                (page_size, offset),
-            )
+        list_params = params + [page_size, offset]
+        cursor.execute(
+            f"SELECT * FROM docs {where_sql} ORDER BY updated_at DESC LIMIT %s OFFSET %s",
+            list_params,
+        )
         rows = cursor.fetchall()
 
         total_pages = (total + page_size - 1) // page_size if page_size > 0 else 0
