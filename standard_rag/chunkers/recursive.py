@@ -122,10 +122,16 @@ class RecursiveChunker(Chunker):
 
     def _to_chunks(self, doc: Document, blocks: list[str]) -> list[Chunk]:
         chunks: list[Chunk] = []
+        # 从 source 提取文件名
+        import os
+        filename = os.path.basename(doc.source) if doc.source else ""
         for idx, content in enumerate(blocks, start=1):
             content = content.strip()
             if not content:
                 continue
+            # 第一个 chunk 前面加上文件名，提高检索命中率
+            if idx == 1 and filename:
+                content = f"【文件名】{filename}\n{content}"
             chunks.append(Chunk(
                 chunk_id=f"{doc.doc_id}#{idx:04d}",
                 doc_id=doc.doc_id,

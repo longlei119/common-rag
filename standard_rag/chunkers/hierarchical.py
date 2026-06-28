@@ -39,11 +39,18 @@ class HierarchicalChunker(Chunker):
         parent_blocks = self._parent._recursive_split(text, self.parent_size)
         parent_blocks = self._parent._merge(parent_blocks, self.parent_size)
 
+        # 从 source 提取文件名
+        import os
+        filename = os.path.basename(doc.source) if doc.source else ""
+
         chunks: list[Chunk] = []
         for pidx, pblock in enumerate(parent_blocks, start=1):
             pblock = pblock.strip()
             if not pblock:
                 continue
+            # 第一个 chunk 前面加上文件名
+            if pidx == 1 and filename:
+                pblock = f"【文件名】{filename}\n{pblock}"
             parent_id = f"{doc.doc_id}#P{pidx:03d}"
             chunks.append(Chunk(
                 chunk_id=parent_id,
