@@ -11,12 +11,22 @@ from standard_rag.core.interfaces import KeywordStore
 from standard_rag.core.types import Chunk
 from standard_rag.stores.vector.inmemory import _match_filters
 
-_TOKEN = re.compile(r"\w+|[一-鿿]")
+_TOKEN = re.compile(r"[a-zA-Z0-9_]+|[一-鿿]")
 
 
 def _tokenize(text: str) -> list[str]:
-    """中英文混合切词：英文按词，中文按单字（bigram 可选，这里用单字）。"""
-    return [t for t in _TOKEN.findall(text.lower()) if t]
+    """中英文混合切词：英文按词，中文按单字（适合短文本 BM25）。"""
+    tokens = []
+    for t in _TOKEN.findall(text.lower()):
+        if t:
+            # 英文词直接添加，中文单字逐字添加
+            if re.match(r"[a-zA-Z0-9_]+", t):
+                tokens.append(t)
+            else:
+                # 中文按单字切分
+                for char in t:
+                    tokens.append(char)
+    return tokens
 
 
 class InMemoryBM25Store(KeywordStore):

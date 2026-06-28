@@ -204,6 +204,14 @@ class SQLiteMetaStore:
         ).fetchall()
         return [_row_to_chunk(r) for r in rows]
 
+    def list_chunks_batch(self, limit: int = 1000, offset: int = 0) -> list[dict[str, Any]]:
+        """分批获取所有 chunks（用于启动时加载到 BM25）。"""
+        rows = self._conn().execute(
+            "SELECT chunk_id, doc_id, tenant_id, content, section, meta FROM chunks ORDER BY chunk_id LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+        return [_row_to_chunk(r) for r in rows]
+
     def count_chunks(self, doc_id: str) -> int:
         row = self._conn().execute(
             "SELECT COUNT(*) AS n FROM chunks WHERE doc_id=?", (doc_id,)

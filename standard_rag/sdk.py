@@ -59,6 +59,8 @@ class RAGClient:
         else:
             db_path = meta_store_path or self.settings.database.path or str(Path(self.settings.ingest.upload_dir).parent / "meta.db")
             self.meta_store = SQLiteMetaStore(db_path)
+        # 从数据库加载 chunks 到 BM25（内存关键词索引）
+        self._load_chunks_to_keyword_store()
         self.ingest_pipeline: IngestPipeline = IngestPipeline(
             embedder=self.embedder,
             vector_store=self.vector_store,
@@ -83,6 +85,34 @@ class RAGClient:
             )
             if self.llm is not None else None
         )
+
+    def _load_chunks_to_keyword_store(self) -> None:
+        """启动时从数据库加载所有 chunks 到 BM25 索引。"""
+        from standard_rag.core.types import Chunk
+        # 分批加载避免内存溢出
+        batch_size = 1000
+        offset = 0
+        total_loaded = 0
+        while True:
+            chunks_data = self.meta_store.list_chunks_batch(limit=batch_size, offset=offset)
+            if not chunks_data:
+                break
+            chunks = [
+                Chunk(
+                    chunk_id=c["chunk_id"],
+                    doc_id=c["doc_id"],
+                    tenant_id=c.get("tenant_id", "default"),
+                    content=c.get("content", ""),
+                    section=c.get("section"),
+                    meta=c.get("meta", {}),
+                )
+                for c in chunks_data
+            ]
+            self.keyword_store.upsert(chunks)
+            total_loaded += len(chunks)
+            offset += batch_size
+        if total_loaded > 0:
+            print(f"Loaded {total_loaded} chunks to keyword store (BM25)")
 
     @classmethod
     def from_config_file(cls, path: str) -> "RAGClient":

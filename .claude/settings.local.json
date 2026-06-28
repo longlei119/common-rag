@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__semble__search",
+      "Bash(rm -f D:/project-ai-coder/standard-rag/meta_api.db)",
+      "Bash(rm -f D:/project-ai-coder/standard-rag/dureader_api_milvus.db/*)"
+    ]
+  }
+}

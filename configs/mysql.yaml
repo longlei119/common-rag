@@ -19,7 +19,9 @@ embedder:
   device: cpu
 
 vector_store:
-  provider: inmemory
+  provider: milvus
+  uri: localhost:19530
+  collection_prefix: stdrag_
 
 keyword_store:
   provider: bm25

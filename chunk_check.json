@@ -1,0 +1,26 @@
+[
+  {
+    "chunk_id": "cde8e2a54b23d7344bc551681b13c01f#0001",
+    "content_len": 114,
+    "tokens": 45,
+    "content": "> 题目 ID: `cmqj0fp710035ua6kvrrzczqd`\n\n- 方向: 其他\n- 话题路径: 其他 / ai面试 / Agent\n- 难度: 中等\n- 创建时间: 2026-06-18T04:39:00.686Z"
+  },
+  {
+    "chunk_id": "cde8e2a54b23d7344bc551681b13c01f#0002",
+    "content_len": 5,
+    "tokens": 3,
+    "content": "（无题干）"
+  },
+  {
+    "chunk_id": "cde8e2a54b23d7344bc551681b13c01f#0003",
+    "content_len": 490,
+    "tokens": 210,
+    "content": "✅ 离线（Offline） 可穿插一层精准匹配（缓存查询）\n\n数据库已有 QA\n\nLLM 统一分类（打 intent）\nLLM 生成扩展问（paraphrase）\n结构化\n{\n \"intent\": \"query_order\",\n \"question\": \"我的订单怎么样了\",\n \"extend_questions\": [\"订单到哪了\", \"快递发了吗\", ...]\n}\n写入 ES\n ├─ question / extend_questions → text（BM25）\n └─ embedding(question) → dense_vector（向量）\n\n✅ 这一步是“用 LLM 降低人工运营成本”\n\n✅ 在线（Online）\n\n用户 Query\nES 查询（同一个 index）\n ├─ match（BM25） → 关键词强\n └─ knn（向量） → 语义强\n合并 / Rerank (如果可信度最高的几个都是同一个，表示没有问题)\nTop-1 intent + score\nif score ≥ threshold → 命中意图\nelse → LLM 兜底 / 人工"
+  },
+  {
+    "chunk_id": "cde8e2a54b23d7344bc551681b13c01f#0004",
+    "content_len": 7,
+    "tokens": 5,
+    "content": "（无详细答案）"
+  }
+]
