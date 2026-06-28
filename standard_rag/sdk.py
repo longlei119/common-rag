@@ -79,9 +79,17 @@ class RAGClient:
         return cls(Settings.from_yaml_file(path))
 
     def reload_components(self) -> None:
-        """根据当前 settings 重新加载组件（LLM、embedder 等）。"""
+        """根据当前 settings 重新加载组件（LLM、embedder、retriever 等）。"""
+        # 重新加载 embedder
+        self.embedder = build_embedder(self.settings)
         # 重新加载 LLM
         self.llm = build_llm(self.settings)
+        # 重新加载 retriever（依赖 embedder）
+        self.retriever = build_retriever(
+            self.settings, self.embedder, self.vector_store, self.keyword_store,
+            cache=self.cache, incremental=self.incremental,
+        )
+        # 重新加载 answerer 和 agentic
         self.answerer = Answerer(llm=self.llm) if self.llm is not None else None
         self.agentic = AgenticRAG(
             retriever=self.retriever, llm=self.llm,
