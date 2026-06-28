@@ -56,11 +56,55 @@ class MilvusVectorStore(VectorStore):
         resolved_uri = uri
         if "://" not in uri and not uri.endswith(".db"):
             resolved_uri = f"http://{uri}"
+        # 先检查 TCP 连接，避免 pymilvus 阻塞等待
+        self._check_connection(resolved_uri)
         self._client = _MilvusClient(uri=resolved_uri, token=token)
         self.collection_name = collection_name
         self.dim = dim
         self.metric_type = metric_type
         self._ensure_collection()
+
+    def _check_connection(self, uri: str) -> None:
+        """检查 Milvus 连接是否可用，不可用则立即报错。"""
+        import socket
+        host_port = uri.replace("http://", "").replace("https://", "").split("/")[0]
+        host = host_port.split(":")[0]
+        port = int(host_port.split(":")[1]) if ":" in host_port else 19530
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(3)
+        try:
+            result = sock.connect_ex((host, port))
+            sock.close()
+            if result != 0:
+                raise RuntimeError(
+                    f"\n"
+                    f"{'='*60}\n"
+                    f"Milvus 向量库连接失败\n"
+                    f"{'='*60}\n"
+                    f"连接地址: {host}:{port}\n"
+                    f"错误: 无法建立 TCP 连接 (端口 {port} 未监听)\n"
+                    f"\n"
+                    f"请确保 Milvus 服务已启动，或修改配置使用其他向量库。\n"
+                    f"Docker 启动命令:\n"
+                    f"  docker run -d --name milvus -p 19530:19530 milvusdb/milvus:latest standalone\n"
+                    f"{'='*60}\n"
+                )
+        except socket.error as e:
+            sock.close()
+            raise RuntimeError(
+                f"\n"
+                f"{'='*60}\n"
+                f"Milvus 向量库连接失败\n"
+                f"{'='*60}\n"
+                f"连接地址: {host}:{port}\n"
+                f"错误: {e}\n"
+                f"\n"
+                f"请确保 Milvus 服务已启动，或修改配置使用其他向量库。\n"
+                f"Docker 启动命令:\n"
+                f"  docker run -d --name milvus -p 19530:19530 milvusdb/milvus:latest standalone\n"
+                f"{'='*60}\n"
+            )
 
     def _ensure_collection(self) -> None:
         """确保集合存在，不存在则创建。"""
