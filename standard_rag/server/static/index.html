@@ -340,7 +340,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         </div>
         <div class="form-row">
           <label>集合名称</label>
-          <input id="fi-collection" value="documents_bge"/>
+          <input id="fi-collection" placeholder="留空则使用默认租户"/>
           <label>向量维度</label>
           <input id="fi-dimension" type="number" value="512"/>
         </div>
@@ -1257,7 +1257,7 @@ async function createImportTask() {
   const payload = {
     task_name: $('fi-task-name').value,
     scan_path: $('fi-scan-path').value,
-    collection_name: $('fi-collection').value,
+    collection_name: $('fi-collection').value || null,  // 空则使用默认租户
     vector_dimension: parseInt($('fi-dimension').value) || 512,
     chunk_size: parseInt($('fi-chunk-size').value) || 800,
     chunk_overlap: parseInt($('fi-chunk-overlap').value) || 100,

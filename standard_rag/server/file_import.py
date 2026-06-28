@@ -18,7 +18,7 @@ from standard_rag.sdk import RAGClient
 class CreateTaskRequest(BaseModel):
     task_name: str
     scan_path: str
-    collection_name: str
+    collection_name: str | None = None  # 可选，默认使用 tenant.default
     vector_dimension: int = 512
     chunk_size: int = 800
     chunk_overlap: int = 100
@@ -39,10 +39,13 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
         if not os.path.exists(req.scan_path):
             raise HTTPException(status_code=400, detail=f"扫描路径不存在: {req.scan_path}")
 
+        # 如果未指定集合名称，使用默认租户
+        collection_name = req.collection_name or rag.settings.tenant.default
+
         task_id = rag.meta_store.create_import_task({
             "task_name": req.task_name,
             "scan_path": req.scan_path,
-            "collection_name": req.collection_name,
+            "collection_name": collection_name,
             "vector_dimension": req.vector_dimension,
             "chunk_size": req.chunk_size,
             "chunk_overlap": req.chunk_overlap,
