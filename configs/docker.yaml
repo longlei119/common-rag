@@ -20,7 +20,7 @@ embedder:
 
 vector_store:
   provider: milvus
-  uri: milvus:19530
+  uri: host.docker.internal:19530
   collection_prefix: stdrag_
 
 keyword_store:

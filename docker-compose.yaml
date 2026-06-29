@@ -1,26 +1,6 @@
 version: '3.8'
 
 services:
-  # Milvus 向量数据库
-  milvus:
-    image: milvusdb/milvus:v2.3.4
-    container_name: stdrag-milvus
-    ports:
-      - "19531:19530"
-      - "9092:9091"
-    volumes:
-      - milvus_data:/var/lib/milvus
-    environment:
-      - ETCD_USE_EMBED=true
-      - COMMON_DATA_PATH=/var/lib/milvus
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9091/"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-
   # MySQL 元数据存储
   mysql:
     image: mysql:8.0
@@ -54,10 +34,8 @@ services:
       - STDRAG_CONFIG_PATH=/app/configs/docker.yaml
     volumes:
       - ./uploads:/app/uploads
-      - ./config.yaml:/app/config.yaml:ro
+      - ./configs/docker.yaml:/app/configs/docker.yaml:ro
     depends_on:
-      milvus:
-        condition: service_healthy
       mysql:
         condition: service_healthy
     healthcheck:
@@ -69,5 +47,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  milvus_data:
   mysql_data:

@@ -2,6 +2,10 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# Use Aliyun Debian mirror for faster download
+RUN sed -i 's|http://deb.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+    && sed -i 's|http://security.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
+
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -29,7 +33,8 @@ RUN pip install --no-cache-dir \
     openai \
     fastapi \
     uvicorn \
-    pymilvus
+    pymilvus \
+    python-multipart
 
 # Copy application code
 COPY standard_rag/ ./standard_rag/
