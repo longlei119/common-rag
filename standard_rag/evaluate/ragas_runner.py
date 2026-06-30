@@ -272,16 +272,20 @@ def _build_ragas_embeddings(config: RagasConfig, rag: RAGClient):
 
 def _normalize_result(result, rows: list[dict[str, Any]], metric_names: list[str]) -> dict[str, Any]:
     metrics: dict[str, float] = {}
-    for name in metric_names:
-        try:
-            value = float(result[name])
-            if isfinite(value):
-                metrics[name] = round(value, 4)
-        except Exception:
-            continue
 
+    # ragas 0.2+ 返回 EvaluationResult 对象，使用 result.scores 获取每条样本分数
+    # 平均分数需要从 to_pandas() 结果计算
     try:
-        records = result.to_pandas().to_dict(orient="records")
+        df = result.to_pandas()
+        records = df.to_dict(orient="records")
+        # 计算每个指标的平均值
+        for name in metric_names:
+            if name in df.columns:
+                values = df[name].dropna()
+                if len(values) > 0:
+                    avg = float(values.mean())
+                    if isfinite(avg):
+                        metrics[name] = round(avg, 4)
     except Exception:
         records = []
 

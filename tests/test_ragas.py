@@ -1,6 +1,12 @@
 """RAGAS 评估功能测试。
 
 测试 RagasEvalRunner、RagasConfig 和相关 API 路由。
+
+注意：ragas 导入时会自动调用 nest_asyncio.apply()，这会破坏
+TestClient 的异步事件循环。测试顺序经过特别安排：
+- 不导入 ragas 的测试放在前面
+- API 路由测试放在中间（使用 TestClient）
+- 会导入 ragas 的测试放在最后（触发 nest_asyncio）
 """
 
 from __future__ import annotations
@@ -249,123 +255,14 @@ class TestEvaluateWithRagas:
         result = evaluate_with_ragas([], [], config, rag)
         assert result == {"metrics": {}, "per_sample": []}
 
-    @patch("standard_rag.evaluate.ragas_runner.evaluate")
-    @patch("standard_rag.evaluate.ragas_runner.Dataset")
-    def test_with_ragas_library(self, mock_dataset, mock_evaluate):
-        """测试使用 ragas 库进行评估。"""
-        pytest.importorskip("ragas")
-
-        from standard_rag.evaluate.ragas_runner import evaluate_with_ragas
-
-        # Mock dataset
-        mock_dataset.from_list.return_value = MagicMock()
-
-        # Mock evaluate result
-        mock_result = MagicMock()
-        mock_result.__getitem__ = lambda self, key: 0.85
-        mock_result.to_pandas.return_value.to_dict.return_value = [
-            {"faithfulness": 0.85, "answer_relevancy": 0.90}
-        ]
-        mock_evaluate.return_value = mock_result
-
-        config = RagasConfig(
-            metrics=["faithfulness", "answer_relevancy"],
-            judge_provider="openai",
-            judge_api_key="test-key",
-        )
-        rag = MagicMock()
-
-        rows = [
-            {
-                "query_id": "q_001",
-                "question": "测试问题",
-                "answer": "测试答案",
-                "contexts": ["上下文1"],
-                "ground_truth": "正确答案",
-                "latency_ms": 100.0,
-                "hit_doc_ids": ["doc_1"],
-            }
-        ]
-
-        # 这个测试需要 ragas 库，如果没有安装则跳过
-        try:
-            result = evaluate_with_ragas(rows, ["faithfulness"], config, rag)
-            assert "metrics" in result
-        except (ImportError, RagasEvalError):
-            pytest.skip("ragas not installed")
-
-
-class TestLoadMetrics:
-    """测试 _load_metrics 函数。"""
-
-    def test_load_default_metrics(self):
-        """测试加载默认指标。"""
-        from standard_rag.evaluate.ragas_runner import _load_metrics
-
-        try:
-            metrics = _load_metrics([
-                "faithfulness",
-                "answer_relevancy",
-                "context_precision",
-                "context_recall",
-            ])
-            assert len(metrics) == 4
-        except RagasEvalError:
-            pytest.skip("ragas not installed")
-
-    def test_unknown_metric_raises_error(self):
-        """测试未知指标抛出错误。"""
-        from standard_rag.evaluate.ragas_runner import _load_metrics
-
-        try:
-            _load_metrics(["unknown_metric"])
-            pytest.fail("应该抛出错误")
-        except RagasEvalError as e:
-            # 可能是"未知 Ragas 指标"或"当前 Ragas 版本不包含"（如果没有安装 ragas）
-            error_msg = str(e)
-            assert "Unknown Ragas metric" in error_msg or "Ragas" in error_msg
-
-
-class TestBuildRagasLlm:
-    """测试 _build_ragas_llm 函数。"""
-
-    def test_inherit_llm_from_rag(self):
-        """测试从 RAG 配置继承 LLM 设置。"""
-        pytest.skip("需要 ragas 和 langchain-openai 依赖")
-
-    def test_missing_api_key_raises_error(self):
-        """测试缺少 API key 时抛出错误。"""
-        from standard_rag.evaluate.ragas_runner import _build_ragas_llm
-
-        config = RagasConfig(
-            judge_provider="openai",
-            judge_api_key=None,
-        )
-        rag = MagicMock()
-
-        with pytest.raises(RagasEvalError) as exc_info:
-            _build_ragas_llm(config, rag)
-
-        assert "API Key" in str(exc_info.value)
-
-    def test_stub_provider_raises_error(self):
-        """测试 stub provider 时抛出错误。"""
-        from standard_rag.evaluate.ragas_runner import _build_ragas_llm
-
-        config = RagasConfig(
-            judge_provider="stub",
-            judge_api_key=None,
-        )
-        rag = MagicMock()
-
-        with pytest.raises(RagasEvalError) as exc_info:
-            _build_ragas_llm(config, rag)
-
-        assert "judge LLM" in str(exc_info.value)
-
 
 class TestRagasApiRoutes:
-    """测试 RAGAS API 路由。"""
+    """测试 RAGAS API 路由。
+
+    注意：这些测试必须在不触发 ragas 导入的环境下运行。
+    如果 ragas 已经被导入（nest_asyncio 已应用），TestClient
+    的异步事件循环可能会失败。
+    """
 
     @pytest.fixture
     def mock_app(self):
@@ -405,7 +302,7 @@ class TestRagasApiRoutes:
 
         app.state.rag = mock_rag
 
-        # 注册路由
+        # 注册路由 - 注意：此时 ragas 尚未被导入
         from standard_rag.server.routes import register_routes
         register_routes(app, mock_rag)
 
@@ -613,3 +510,137 @@ class TestRagasIntegration:
             assert "query_id" in sample
             assert "scores" in sample
             assert "latency_ms" in sample
+
+
+# =============================================================================
+# 以下测试会导入 ragas，触发 nest_asyncio.apply()。
+# 由于 nest_asyncio 会修改全局 asyncio 事件循环，可能影响 TestClient，
+# 这些测试放在文件末尾，确保 API 路由测试先运行。
+# =============================================================================
+
+
+class TestLoadMetrics:
+    """测试 _load_metrics 函数。
+
+    注意：此测试会导入 ragas.metrics，触发 nest_asyncio.apply()。
+    """
+
+    def test_load_default_metrics(self):
+        """测试加载默认指标。"""
+        from standard_rag.evaluate.ragas_runner import _load_metrics
+
+        try:
+            metrics = _load_metrics([
+                "faithfulness",
+                "answer_relevancy",
+                "context_precision",
+                "context_recall",
+            ])
+            assert len(metrics) == 4
+        except RagasEvalError:
+            pytest.skip("ragas not installed")
+
+    def test_unknown_metric_raises_error(self):
+        """测试未知指标抛出错误。"""
+        from standard_rag.evaluate.ragas_runner import _load_metrics
+
+        try:
+            _load_metrics(["unknown_metric"])
+            pytest.fail("应该抛出错误")
+        except RagasEvalError as e:
+            # 可能是"未知 Ragas 指标"或"当前 Ragas 版本不包含"（如果没有安装 ragas）
+            error_msg = str(e)
+            assert "Unknown Ragas metric" in error_msg or "Ragas" in error_msg
+
+
+class TestBuildRagasLlm:
+    """测试 _build_ragas_llm 函数。
+
+    注意：此测试会导入 langchain_openai 和 ragas.llms，可能触发 nest_asyncio。
+    """
+
+    def test_inherit_llm_from_rag(self):
+        """测试从 RAG 配置继承 LLM 设置。"""
+        pytest.skip("需要 ragas 和 langchain-openai 依赖")
+
+    def test_missing_api_key_raises_error(self):
+        """测试缺少 API key 时抛出错误。"""
+        from standard_rag.evaluate.ragas_runner import _build_ragas_llm
+
+        config = RagasConfig(
+            judge_provider="openai",
+            judge_api_key=None,
+        )
+        rag = MagicMock()
+
+        with pytest.raises(RagasEvalError) as exc_info:
+            _build_ragas_llm(config, rag)
+
+        assert "API Key" in str(exc_info.value)
+
+    def test_stub_provider_raises_error(self):
+        """测试 stub provider 时抛出错误。"""
+        from standard_rag.evaluate.ragas_runner import _build_ragas_llm
+
+        config = RagasConfig(
+            judge_provider="stub",
+            judge_api_key=None,
+        )
+        rag = MagicMock()
+
+        with pytest.raises(RagasEvalError) as exc_info:
+            _build_ragas_llm(config, rag)
+
+        assert "judge LLM" in str(exc_info.value)
+
+
+class TestWithRagasLibrary:
+    """使用真实 ragas 库的测试。
+
+    注意：这些测试会导入 ragas 并触发 nest_asyncio.apply()。
+    """
+
+    @patch("standard_rag.evaluate.ragas_runner.evaluate")
+    @patch("standard_rag.evaluate.ragas_runner.Dataset")
+    def test_with_ragas_library(self, mock_dataset, mock_evaluate):
+        """测试使用 ragas 库进行评估。"""
+        pytest.importorskip("ragas")
+
+        from standard_rag.evaluate.ragas_runner import evaluate_with_ragas
+
+        # Mock dataset
+        mock_dataset.from_list.return_value = MagicMock()
+
+        # Mock evaluate result
+        mock_result = MagicMock()
+        mock_result.__getitem__ = lambda self, key: 0.85
+        mock_result.to_pandas.return_value.to_dict.return_value = [
+            {"faithfulness": 0.85, "answer_relevancy": 0.90}
+        ]
+        mock_evaluate.return_value = mock_result
+
+        config = RagasConfig(
+            metrics=["faithfulness", "answer_relevancy"],
+            judge_provider="openai",
+            judge_api_key="test-key",
+        )
+        rag = MagicMock()
+
+        rows = [
+            {
+                "query_id": "q_001",
+                "question": "测试问题",
+                "answer": "测试答案",
+                "contexts": ["上下文1"],
+                "ground_truth": "正确答案",
+                "latency_ms": 100.0,
+                "hit_doc_ids": ["doc_1"],
+            }
+        ]
+
+        # 这个测试需要 ragas 库，如果没有安装则跳过
+        try:
+            result = evaluate_with_ragas(rows, ["faithfulness"], config, rag)
+            assert "metrics" in result
+        except (ImportError, RagasEvalError):
+            pytest.skip("ragas not installed")
