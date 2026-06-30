@@ -198,6 +198,10 @@ def test_upload_and_ingest(tmp_path):
     assert ing["chunk_count"] > 0
     assert ing["tenant_id"] == "t1"
 
+    r = client.get(f"/docs/{ing['doc_id']}/file")
+    assert r.status_code == 200
+    assert "上传文件后入库" in r.text
+
 
 def test_static_index_html_exists():
     """拆分后 static/index.html 物理文件存在，且 / 路由读取它。"""
@@ -217,6 +221,9 @@ def test_static_index_html_exists():
     assert "MMR 慢速去冗余" in html
     assert "$('ret-use-mmr').checked = false" in html
     assert "use_mmr: $('ret-use-mmr').checked" in html
+    assert "function docFileUrl" in html
+    assert "function importFileUrl" in html
+    assert "target=\"_blank\" rel=\"noopener\"" in html
 
 
 def test_routes_and_admin_modules_importable():

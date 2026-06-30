@@ -1,7 +1,4 @@
-version: '3.8'
-
 services:
-  # MySQL 元数据存储
   mysql:
     image: mysql:8.0
     container_name: stdrag-mysql
@@ -22,7 +19,61 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  # standard-rag 服务
+  milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: stdrag-etcd
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    volumes:
+      - etcd_data:/etcd
+
+  milvus-minio:
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    container_name: stdrag-minio
+    environment:
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    volumes:
+      - minio_data:/minio_data
+
+  milvus:
+    image: milvusdb/milvus:v2.3.3
+    container_name: stdrag-milvus
+    command: ["milvus", "run", "standalone"]
+    depends_on:
+      milvus-etcd:
+        condition: service_healthy
+      milvus-minio:
+        condition: service_healthy
+    environment:
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: milvus-minio:9000
+    ports:
+      - "19530:19530"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 120s
+    volumes:
+      - milvus_data:/var/lib/milvus
+
   stdrag:
     build:
       context: .
@@ -35,8 +86,12 @@ services:
     volumes:
       - ./uploads:/app/uploads
       - ./configs/docker.yaml:/app/configs/docker.yaml:ro
+      - C:/Users/Lenovo/Desktop/files:/app/files
+      - D:/data:/app/data
     depends_on:
       mysql:
+        condition: service_healthy
+      milvus:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/"]
@@ -48,3 +103,6 @@ services:
 
 volumes:
   mysql_data:
+  etcd_data:
+  minio_data:
+  milvus_data:

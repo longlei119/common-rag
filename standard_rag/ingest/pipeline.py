@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 from standard_rag.chunkers.router import ChunkerRouter
 from standard_rag.core.interfaces import Embedder, KeywordStore, VectorStore
@@ -15,7 +16,7 @@ from standard_rag.ingest.clean import clean_text, strip_boilerplate, strip_repea
 from standard_rag.ingest.dedup import Deduplicator, DedupResult
 from standard_rag.ingest.incremental import IncrementalManager
 from standard_rag.loaders.router import LoaderRouter
-from standard_rag.stores.meta.sqlite import SQLiteMetaStore
+from standard_rag.retrieval.text import chunk_search_text
 
 
 @dataclass
@@ -28,6 +29,84 @@ class IngestResult:
     duplicate_of: str | None = None
 
 
+def _describe_chunking_strategy(chunker, doc: Document) -> str | None:
+    if hasattr(chunker, "describe"):
+        return chunker.describe(doc)
+    if not hasattr(chunker, "name"):
+        return None
+
+    name = chunker.name()
+    if name == "semantic":
+        return (
+            "语义滑窗"
+            f",max_chunk_size={chunker.max_chunk_size}"
+            f",similarity_threshold={chunker.similarity_threshold}"
+            f",min_chunk_size={chunker.min_chunk_size}"
+        )
+    if name == "recursive":
+        return f"递归分块,chunk_size={chunker.chunk_size},overlap={chunker.overlap}"
+    if name == "structural":
+        return (
+            "结构感知（标题树）"
+            f",chunk_size={chunker.chunk_size}"
+            f",overlap={chunker.overlap}"
+            ",fallback=递归分块"
+        )
+    if name == "code":
+        return f"代码 AST 分块,chunk_size={chunker.chunk_size},overlap={chunker.overlap}"
+    if name == "hierarchical":
+        return (
+            "父子层级分块"
+            f",parent_size={chunker.parent_size}"
+            f",child_size={chunker.child_size}"
+            f",child_overlap={chunker.child_overlap}"
+        )
+    return name
+
+
+def _build_toc_chunk(doc: Document, chunks: list[Chunk]) -> Chunk | None:
+    entries: list[str] = []
+    seen: set[str] = set()
+
+    def add_entry(value: str) -> None:
+        entry = value.strip()
+        if entry and entry not in seen:
+            entries.append(entry)
+            seen.add(entry)
+
+    for chunk in chunks:
+        section = (chunk.section or "").strip()
+        if section:
+            for part in [p.strip() for p in section.split("/")]:
+                add_entry(part)
+        for line in (chunk.content or "").splitlines():
+            match = re.match(r"^\s*(\d+(?:[.．]\d+)*\.?)\s+([\u4e00-\u9fffA-Za-z][^\n。；;|]{0,39})\s*$", line)
+            if match:
+                add_entry(f"{match.group(1)} {match.group(2).strip()}")
+    if len(entries) < 2:
+        return None
+
+    title = (
+        doc.meta.get("doc_name")
+        or doc.meta.get("file_name")
+        or doc.meta.get("filename")
+        or doc.source.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    )
+    content = f"{title}\n\n目录\n\n" + "\n".join(entries)
+    meta = dict(doc.meta)
+    meta["generated_toc"] = True
+    return Chunk(
+        chunk_id=f"{doc.doc_id}#0000",
+        doc_id=doc.doc_id,
+        tenant_id=doc.tenant_id,
+        content=content,
+        tokens=len(content),
+        section="目录",
+        meta=meta,
+        access_groups=list(doc.access_groups),
+    )
+
+
 class IngestPipeline:
     """编排 loader → clean → dedup → chunker → embedder → stores。"""
 
@@ -36,7 +115,7 @@ class IngestPipeline:
         embedder: Embedder,
         vector_store: VectorStore,
         keyword_store: KeywordStore,
-        meta_store: "SQLiteMetaStore | None" = None,
+        meta_store = None,
         loader_router: LoaderRouter | None = None,
         chunker_router: ChunkerRouter | None = None,
         chunk_size: int = 512,
@@ -92,11 +171,19 @@ class IngestPipeline:
         if self.meta_store is not None:
             self.meta_store.delete_doc(doc.doc_id)
 
+        if "chunking_strategy" not in doc.meta:
+            chunking_strategy = _describe_chunking_strategy(self.chunkers, doc)
+            if chunking_strategy:
+                doc.meta["chunking_strategy"] = chunking_strategy
+
         chunks = self.chunkers.chunk(doc)
         if not chunks:
             return IngestResult(doc_id=doc.doc_id, source=doc.source, chunk_count=0, tenant_id=doc.tenant_id)
+        toc_chunk = _build_toc_chunk(doc, chunks)
+        if toc_chunk is not None:
+            chunks = [toc_chunk] + chunks
 
-        vectors = self.embedder.embed([c.content for c in chunks])
+        vectors = self.embedder.embed([chunk_search_text(c) for c in chunks])
         self.vector_store.upsert(chunks, vectors)
         self.keyword_store.upsert(chunks)
 

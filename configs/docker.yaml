@@ -46,6 +46,22 @@ retrieval:
   use_mmr: false
   candidate_multiplier: 4
 
+ragas:
+  enabled: false
+  metrics:
+    - faithfulness
+    - answer_relevancy
+    - context_precision
+    - context_recall
+  sample_size: 20
+  top_k: 5
+  reference_max_chars: 4000
+  context_max_chars: 2000
+  judge_provider: inherit_llm
+  judge_model: null
+  judge_base_url: null
+  judge_api_key: null
+
 ingest:
   chunk_size: 800
   chunk_overlap: 100

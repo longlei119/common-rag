@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS docs (
     version INT DEFAULT 1,
     access_groups JSON,
     meta JSON,
+    chunking_strategy VARCHAR(128),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_tenant (tenant_id),
@@ -55,6 +56,9 @@ CREATE TABLE IF NOT EXISTS file_import_task (
     total_chunks INT DEFAULT 0,
     error_message TEXT,
     deleted INT DEFAULT 0,
+    start_time DATETIME,
+    end_time DATETIME,
+    duration_ms BIGINT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
@@ -67,12 +71,15 @@ CREATE TABLE IF NOT EXISTS file_import_record (
     file_name VARCHAR(256),
     file_type VARCHAR(32),
     file_size BIGINT,
+    file_hash VARCHAR(64),
     status VARCHAR(32) DEFAULT 'PENDING',
-    chunks INT DEFAULT 0,
+    chunk_count INT DEFAULT 0,
     error_message TEXT,
+    deleted INT DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_task (task_id),
+    INDEX idx_file_type (file_type),
     FOREIGN KEY (task_id) REFERENCES file_import_task(id) ON DELETE CASCADE
 );
 

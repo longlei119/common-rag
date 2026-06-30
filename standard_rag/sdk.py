@@ -22,7 +22,6 @@ from standard_rag.ingest.pipeline import IngestPipeline, IngestResult
 from standard_rag.observability.metrics import MetricsCollector
 from standard_rag.observability.tracing import Tracer, get_tracer
 from standard_rag.retrieval.hybrid import HybridRetriever
-from standard_rag.stores.meta.sqlite import SQLiteMetaStore
 from standard_rag.stores.meta.mysql import MySQLMetaStore
 
 
@@ -37,7 +36,7 @@ class RAGClient:
     ```
     """
 
-    def __init__(self, settings: Settings | None = None, meta_store_path: str | None = None) -> None:
+    def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or Settings()
         self.embedder: Embedder = build_embedder(self.settings)
         self.vector_store: VectorStore = build_vector_store(self.settings)
@@ -47,18 +46,14 @@ class RAGClient:
         self.metrics: MetricsCollector = MetricsCollector()
         self.tracer: Tracer = get_tracer()
         self.cache = build_cache_from_config(self.settings)
-        # 根据配置初始化数据库存储
-        if self.settings.database.provider == "mysql":
-            self.meta_store = MySQLMetaStore(
-                host=self.settings.database.host,
-                port=self.settings.database.port,
-                user=self.settings.database.user,
-                password=self.settings.database.password,
-                database=self.settings.database.database,
-            )
-        else:
-            db_path = meta_store_path or self.settings.database.path or str(Path(self.settings.ingest.upload_dir).parent / "meta.db")
-            self.meta_store = SQLiteMetaStore(db_path)
+        # 初始化 MySQL 数据库存储
+        self.meta_store = MySQLMetaStore(
+            host=self.settings.database.host,
+            port=self.settings.database.port,
+            user=self.settings.database.user,
+            password=self.settings.database.password,
+            database=self.settings.database.database,
+        )
         # 从数据库加载 chunks 到 BM25（内存关键词索引）
         self._load_chunks_to_keyword_store()
         self.ingest_pipeline: IngestPipeline = IngestPipeline(

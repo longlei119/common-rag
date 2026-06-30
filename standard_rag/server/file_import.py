@@ -1,24 +1,31 @@
-"""文件入库路由：批量扫描目录、解析文件、向量化入库。"""
+"""File import routes for scanning directories and ingesting files."""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import threading
+import time
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from standard_rag.core.types import Document
+from standard_rag.chunkers.router import ChunkerRouter
 from standard_rag.sdk import RAGClient
+
+
+SUPPORTED_IMPORT_EXTENSIONS = {
+    ".pdf", ".doc", ".docx", ".html", ".htm", ".txt", ".md", ".json", ".csv", ".xml", ".rtf",
+}
+IGNORED_IMPORT_DIRS = {"__MACOSX"}
 
 
 class CreateTaskRequest(BaseModel):
     task_name: str
     scan_path: str
-    collection_name: str | None = None  # 可选，默认使用 tenant.default
+    collection_name: str | None = None
     vector_dimension: int = 512
     chunk_size: int = 800
     chunk_overlap: int = 100
@@ -26,22 +33,17 @@ class CreateTaskRequest(BaseModel):
 
 
 def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
-    """注册文件入库 API 路由。"""
+    """Register file import API routes."""
 
-    # 任务进度缓存（内存）
     task_progress: dict[int, dict] = {}
     task_threads: dict[int, threading.Thread] = {}
 
     @app.post("/api/file-import/task")
     def create_task(req: CreateTaskRequest):
-        """创建文件入库任务。"""
-        # 检查扫描路径是否存在
         if not os.path.exists(req.scan_path):
-            raise HTTPException(status_code=400, detail=f"扫描路径不存在: {req.scan_path}")
+            raise HTTPException(status_code=400, detail=f"Scan path does not exist: {req.scan_path}")
 
-        # 如果未指定集合名称，使用默认租户
         collection_name = req.collection_name or rag.settings.tenant.default
-
         task_id = rag.meta_store.create_import_task({
             "task_name": req.task_name,
             "scan_path": req.scan_path,
@@ -51,23 +53,23 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
             "chunk_overlap": req.chunk_overlap,
             "index_type": req.index_type,
         })
-
         return {"success": True, "data": {"taskId": task_id}}
 
     @app.post("/api/file-import/task/{task_id}/start")
     def start_task(task_id: int):
-        """启动文件入库任务。"""
         task = rag.meta_store.get_import_task(task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="任务不存在")
+            raise HTTPException(status_code=404, detail="Task does not exist")
 
         if task["status"] not in ("PENDING", "PAUSED"):
-            raise HTTPException(status_code=400, detail=f"任务状态为 {task['status']}, 无法启动")
+            raise HTTPException(status_code=400, detail=f"Task status is {task['status']}; cannot start")
 
-        # 更新状态为 RUNNING
-        rag.meta_store.update_import_task(task_id, {"status": "RUNNING"})
+        # Record start time
+        rag.meta_store.update_import_task(task_id, {
+            "status": "RUNNING",
+            "start_time": time.strftime('%Y-%m-%d %H:%M:%S')
+        })
 
-        # 异步执行入库
         def run_import():
             try:
                 _run_import_task(rag, task_id, task, task_progress)
@@ -80,35 +82,31 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
         thread = threading.Thread(target=run_import, daemon=True)
         task_threads[task_id] = thread
         thread.start()
-
-        return {"success": True, "message": "任务已启动"}
+        return {"success": True, "message": "Task started"}
 
     @app.post("/api/file-import/task/{task_id}/pause")
     def pause_task(task_id: int):
-        """暂停任务。"""
         task = rag.meta_store.get_import_task(task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="任务不存在")
+            raise HTTPException(status_code=404, detail="Task does not exist")
 
         if task["status"] != "RUNNING":
-            raise HTTPException(status_code=400, detail="只有运行中的任务可以暂停")
+            raise HTTPException(status_code=400, detail="Only running tasks can be paused")
 
         rag.meta_store.update_import_task(task_id, {"status": "PAUSED"})
-        return {"success": True, "message": "任务已暂停"}
+        return {"success": True, "message": "Task paused"}
 
     @app.post("/api/file-import/task/{task_id}/resume")
     def resume_task(task_id: int):
-        """继续任务。"""
         task = rag.meta_store.get_import_task(task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="任务不存在")
+            raise HTTPException(status_code=404, detail="Task does not exist")
 
         if task["status"] != "PAUSED":
-            raise HTTPException(status_code=400, detail="只有暂停的任务可以继续")
+            raise HTTPException(status_code=400, detail="Only paused tasks can be resumed")
 
         rag.meta_store.update_import_task(task_id, {"status": "RUNNING"})
 
-        # 重新启动处理线程
         def run_import():
             try:
                 _run_import_task(rag, task_id, task, task_progress)
@@ -121,18 +119,18 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
         thread = threading.Thread(target=run_import, daemon=True)
         task_threads[task_id] = thread
         thread.start()
-
-        return {"success": True, "message": "任务已继续"}
+        return {"success": True, "message": "Task resumed"}
 
     @app.get("/api/file-import/task/{task_id}/progress")
     def get_progress(task_id: int):
-        """获取任务进度。"""
         task = rag.meta_store.get_import_task(task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="任务不存在")
+            raise HTTPException(status_code=404, detail="Task does not exist")
 
-        # 从缓存获取当前处理文件
         current_file = task_progress.get(task_id, {}).get("current_file")
+        start_time = task.get("start_time")
+        end_time = task.get("end_time")
+        duration_ms = task.get("duration_ms")
 
         return {
             "success": True,
@@ -145,12 +143,14 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
                 "progressPercent": round(task["processed_files"] / max(task["total_files"], 1) * 100, 1),
                 "currentFile": current_file,
                 "errorMessage": task.get("error_message"),
+                "startTime": str(start_time) if start_time else None,
+                "endTime": str(end_time) if end_time else None,
+                "durationMs": duration_ms,
             },
         }
 
     @app.get("/api/file-import/task/{task_id}/files")
-    def list_files(task_id: int, page: int = 1, size: int = 10, keyword: str | None = None, fileType: str | None = None):
-        """获取任务文件列表。"""
+    def list_files(task_id: int, page: int = 1, size: int = 20, keyword: str | None = None, fileType: str | None = None):
         result = rag.meta_store.list_import_records(task_id, page, size, keyword, fileType)
         return {
             "success": True,
@@ -160,134 +160,154 @@ def register_file_import_routes(app: FastAPI, rag: RAGClient) -> None:
             "size": size,
         }
 
+    @app.get("/api/file-import/task/{task_id}/files/{record_id}/file")
+    def get_import_file(task_id: int, record_id: int):
+        record = rag.meta_store.get_import_record(task_id, record_id)
+        if not record:
+            raise HTTPException(status_code=404, detail="File record does not exist")
+        path = Path(record.get("file_path") or "")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Original file does not exist or is not accessible")
+        return FileResponse(
+            path,
+            filename=path.name,
+            content_disposition_type="inline",
+        )
+
     @app.delete("/api/file-import/task/{task_id}")
     def delete_task(task_id: int):
-        """删除任务（软删除）。"""
         n = rag.meta_store.delete_import_task(task_id)
         if n == 0:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        return {"success": True, "message": "任务已删除"}
+            raise HTTPException(status_code=404, detail="Task does not exist")
+        return {"success": True, "message": "Task deleted"}
 
     @app.get("/api/file-import/tasks")
     def list_tasks():
-        """获取所有任务列表。"""
         tasks = rag.meta_store.list_import_tasks()
         return {"success": True, "data": tasks}
 
 
 def _run_import_task(rag: RAGClient, task_id: int, task: dict, task_progress: dict) -> None:
-    """执行文件入库任务（后台线程）。"""
+    """Run a file import task in a background thread."""
     scan_path = task["scan_path"]
     chunk_size = task["chunk_size"]
     chunk_overlap = task["chunk_overlap"]
 
-    # 检查是否已有文件记录（resume 场景）
+    # Get current task from DB to check for start_time
+    current_task = rag.meta_store.get_import_task(task_id)
+    start_time = current_task.get("start_time")
+
+    # Record start time as timestamp if not already set
+    start_ts = None
+    if start_time:
+        if isinstance(start_time, str):
+            try:
+                start_ts = time.mktime(time.strptime(start_time, '%Y-%m-%d %H:%M:%S'))
+            except ValueError:
+                start_ts = time.time()
+        else:
+            start_ts = time.time()
+    else:
+        start_ts = time.time()
+
     result = rag.meta_store.list_import_records(task_id, page=1, page_size=1)
     has_records = result["total"] > 0
 
     if not has_records:
-        # 首次运行：扫描文件并创建记录
-        supported_extensions = {".pdf", ".doc", ".docx", ".html", ".htm", ".txt", ".md", ".json", ".csv", ".xml", ".rtf"}
         files = []
-        for root, _, filenames in os.walk(scan_path):
+        for root, dirnames, filenames in os.walk(scan_path):
+            dirnames[:] = [
+                dirname for dirname in dirnames
+                if not _is_hidden_or_metadata_name(dirname) and dirname not in IGNORED_IMPORT_DIRS
+            ]
             for filename in filenames:
-                ext = Path(filename).suffix.lower()
-                if ext in supported_extensions:
-                    files.append(os.path.join(root, filename))
+                file_path = os.path.join(root, filename)
+                if _is_supported_import_file(file_path):
+                    files.append(file_path)
 
-        # 更新总文件数
         rag.meta_store.update_import_task(task_id, {"total_files": len(files)})
-
-        # 创建文件记录
         for file_path in files:
-            file_name = Path(file_path).name
-            file_type = Path(file_path).suffix.lower().lstrip(".")
             file_size = os.path.getsize(file_path)
-            file_hash = _compute_file_hash(file_path)
-
+            # Skip empty files
+            if file_size == 0:
+                continue
             rag.meta_store.create_import_record({
                 "task_id": task_id,
                 "file_path": file_path,
-                "file_name": file_name,
-                "file_type": file_type,
+                "file_name": Path(file_path).name,
+                "file_type": Path(file_path).suffix.lower().lstrip("."),
                 "file_size": file_size,
-                "file_hash": file_hash,
+                "file_hash": _compute_file_hash(file_path),
             })
 
-    # 获取当前进度（resume 场景）
     current_task = rag.meta_store.get_import_task(task_id)
     processed = current_task.get("processed_files", 0)
     total_chunks = current_task.get("total_chunks", 0)
 
-    # 处理每个文件（跳过已处理的）
-    result = rag.meta_store.list_import_records(task_id, page=1, page_size=1000)
-    records = result["records"]
+    total_records = rag.meta_store.list_import_records(task_id, page=1, page_size=1)["total"]
+    records = rag.meta_store.list_import_records(task_id, page=1, page_size=max(total_records, 1))["records"]
 
     for record in records:
-        # 检查是否暂停
+        # Refresh task status before each file
         current_task = rag.meta_store.get_import_task(task_id)
         if current_task["status"] == "PAUSED":
             return
+        if current_task["status"] != "RUNNING":
+            return
 
-        # 跳过已处理的文件
         if record["status"] in ("COMPLETED", "SKIPPED", "FAILED"):
             continue
 
-        # 更新当前处理文件
         task_progress[task_id] = {"current_file": record["file_name"]}
 
-        # 检查去重
-        if rag.meta_store.count_by_file_path(record["file_path"]) > 0:
+        # Skip empty files
+        if record.get("file_size", 0) == 0:
             rag.meta_store.update_import_record(record["id"], {
                 "status": "SKIPPED",
-                "error_message": "文件已在文档库中，跳过",
+                "error_message": "File is empty",
             })
             processed += 1
             rag.meta_store.update_import_task(task_id, {"processed_files": processed})
             continue
 
-        # 解析文件
+        if rag.meta_store.count_by_file_path(record["file_path"]) > 0:
+            rag.meta_store.update_import_record(record["id"], {
+                "status": "SKIPPED",
+                "error_message": "File is already in the document library; skipped",
+            })
+            processed += 1
+            rag.meta_store.update_import_task(task_id, {"processed_files": processed})
+            continue
+
         rag.meta_store.update_import_record(record["id"], {"status": "PROCESSING"})
         try:
-            content = _parse_file(record["file_path"], record["file_type"])
-            if not content:
-                rag.meta_store.update_import_record(record["id"], {
-                    "status": "FAILED",
-                    "error_message": "文件内容为空",
-                })
-                processed += 1
-                rag.meta_store.update_import_task(task_id, {"processed_files": processed})
-                continue
-
-            # 分块
-            chunks = _split_text(content, chunk_size, chunk_overlap)
-
-            # 入库
-            doc_id = record["file_hash"] or _generate_doc_id(record["file_path"])
-            doc = Document(
-                doc_id=doc_id,
-                source=record["file_path"],
-                mime=f"text/{record['file_type']}",
-                content=content,
-                tenant_id=task["collection_name"],
-                meta={"task_id": task_id, "file_name": record["file_name"]},
+            rag.ingest_pipeline.chunkers = ChunkerRouter(
+                chunk_size=chunk_size,
+                overlap=chunk_overlap,
             )
-
-            # 灌入向量库（使用 ingest_pipeline）
-            rag.ingest_pipeline.ingest_document(doc)
+            res = rag.ingest(
+                record["file_path"],
+                tenant_id=task["collection_name"],
+                meta={
+                    "task_id": task_id,
+                    "file_name": record["file_name"],
+                    "doc_name": record["file_name"],
+                    "file_hash": record["file_hash"],
+                },
+            )
+            if res.chunk_count <= 0:
+                raise ValueError("File parsed successfully but produced no chunks")
 
             rag.meta_store.update_import_record(record["id"], {
                 "status": "COMPLETED",
-                "chunk_count": len(chunks),
+                "chunk_count": res.chunk_count,
             })
-
             processed += 1
-            total_chunks += len(chunks)
+            total_chunks += res.chunk_count
             rag.meta_store.update_import_task(task_id, {
                 "processed_files": processed,
                 "total_chunks": total_chunks,
             })
-
         except Exception as e:
             rag.meta_store.update_import_record(record["id"], {
                 "status": "FAILED",
@@ -296,13 +316,18 @@ def _run_import_task(rag: RAGClient, task_id: int, task: dict, task_progress: di
             processed += 1
             rag.meta_store.update_import_task(task_id, {"processed_files": processed})
 
-    # 完成
-    rag.meta_store.update_import_task(task_id, {"status": "COMPLETED"})
+    # Calculate duration and mark as completed
+    end_ts = time.time()
+    duration_ms = int((end_ts - start_ts) * 1000) if start_ts else None
+    rag.meta_store.update_import_task(task_id, {
+        "status": "COMPLETED",
+        "end_time": time.strftime('%Y-%m-%d %H:%M:%S'),
+        "duration_ms": duration_ms,
+    })
     task_progress[task_id] = {"current_file": None}
 
 
 def _compute_file_hash(file_path: str) -> str:
-    """计算文件 MD5 哈希。"""
     hasher = hashlib.md5()
     with open(file_path, "rb") as f:
         for chunk in iter(lambda: f.read(8192), b""):
@@ -310,84 +335,50 @@ def _compute_file_hash(file_path: str) -> str:
     return hasher.hexdigest()
 
 
+def _is_supported_import_file(file_path: str) -> bool:
+    path = Path(file_path)
+    return (
+        path.suffix.lower() in SUPPORTED_IMPORT_EXTENSIONS
+        and not _is_hidden_or_metadata_name(path.name)
+        and not any(part in IGNORED_IMPORT_DIRS for part in path.parts)
+    )
+
+
+def _is_hidden_or_metadata_name(name: str) -> bool:
+    return name.startswith(".") or name.startswith("~$")
+
+
 def _generate_doc_id(file_path: str) -> str:
-    """生成文档 ID。"""
     return hashlib.md5(file_path.encode()).hexdigest()
 
 
 def _parse_file(file_path: str, file_type: str) -> str | None:
-    """解析文件内容。"""
+    """Compatibility helper: parse a file through the normal loader router."""
     try:
-        if file_type in ("txt", "md", "json", "csv", "xml", "rtf"):
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                return f.read()
-        elif file_type in ("html", "htm"):
-            # HTML 需要提取纯文本，去除标签和 Base64 数据
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                html_content = f.read()
-            # 使用 BeautifulSoup 提取文本
-            try:
-                from bs4 import BeautifulSoup
-                soup = BeautifulSoup(html_content, "html.parser")
-                # 移除 script、style、svg 等非内容标签
-                for tag in soup(["script", "style", "svg", "head", "meta", "link"]):
-                    tag.decompose()
-                text = soup.get_text(separator="\n", strip=True)
-                # 过滤掉过长的无意义文本（如 Base64）
-                lines = text.split("\n")
-                filtered_lines = []
-                for line in lines:
-                    # 跳过过长的连续无空格文本（可能是 Base64）
-                    if len(line) > 500 and " " not in line[:100]:
-                        continue
-                    filtered_lines.append(line)
-                return "\n".join(filtered_lines)
-            except ImportError:
-                # 没有 BeautifulSoup，使用简单正则去除标签
-                import re
-                text = re.sub(r"<[^>]+>", "", html_content)
-                # 移除 Base64 数据 URI
-                text = re.sub(r"data:[^;]+;base64,[A-Za-z0-9+/=]+", "", text)
-                return text.strip()
-        elif file_type == "pdf":
-            # PDF 解析需要额外依赖
-            try:
-                import pypdf
-                reader = pypdf.PdfReader(file_path)
-                text = ""
-                for page in reader.pages:
-                    text += page.extract_text() or ""
-                return text
-            except ImportError:
-                return None
-        elif file_type in ("doc", "docx"):
-            # Word 解析需要额外依赖
-            try:
-                from docx import Document as DocxDocument
-                doc = DocxDocument(file_path)
-                return "\n".join([p.text for p in doc.paragraphs])
-            except ImportError:
-                return None
-        else:
-            return None
+        from standard_rag.loaders.router import LoaderRouter
+
+        loaded_doc = LoaderRouter().load(file_path, tenant_id="default")
+        return loaded_doc.content if loaded_doc and loaded_doc.content else None
     except Exception:
+        try:
+            if file_type in ("txt", "md", "json", "csv", "xml", "rtf"):
+                with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                    return f.read()
+        except Exception:
+            pass
         return None
 
 
 def _split_text(text: str, chunk_size: int, overlap: int) -> list[str]:
-    """文本分块。"""
+    """Compatibility helper for older callers."""
     if not text:
         return []
 
     chunks = []
     start = 0
     text_len = len(text)
-
     while start < text_len:
         end = min(start + chunk_size, text_len)
-        chunk = text[start:end]
-        chunks.append(chunk)
-        # 下一个分块的起始位置：当前结束位置减去重叠（但不超过当前起始位置）
+        chunks.append(text[start:end])
         start = end - overlap if end < text_len and overlap < chunk_size else end
-
     return chunks

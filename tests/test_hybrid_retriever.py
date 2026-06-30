@@ -40,6 +40,30 @@ def test_hybrid_retrieves_relevant_chunks():
     assert "RAG" in results[0].chunk.content or "检索" in results[0].chunk.content
 
 
+def test_metadata_boost_keeps_named_intro_sibling_before_same_doc_limit():
+    retriever, vs, bm, emb = _build_retriever()
+    retriever.max_per_doc = 2
+    chunks = [
+        _chunk(1, "本规范详细描述了整车涉水计算的分析需求、分析步骤、结果处理等。"),
+        _chunk(2, "无大束水流直接冲刷防火墙，电路接口和插头无持续水流冲刷。"),
+        _chunk(3, "整车涉水分析规范使用 HyperMesh 和 STAR-CCM+ 进行前处理。"),
+    ]
+    chunks[0].section = "1 简介 / 1.1 分析目的与内容"
+    chunks[1].section = "1 简介 / 1.2 评价指标"
+    chunks[2].section = "3 前处理及网格 / 3.1 计算模型前处理"
+    for chunk in chunks:
+        chunk.meta["file_name"] = "整车涉水分析规范.docx"
+
+    vs.upsert(chunks, emb.embed([c.content for c in chunks]))
+    bm.upsert(chunks)
+
+    results = retriever.retrieve(Query(query="整车涉水分析规范的简介主要包含什么内容", tenant_id="t1", top_k=3))
+    ids = [r.chunk.chunk_id for r in results]
+    assert "d1#0002" in ids
+    assert "d1#0003" not in ids
+    assert results[ids.index("d1#0002")].scores["metadata"] > 0
+
+
 def test_rrf_merges_bm25_and_dense():
     retriever, vs, bm, emb = _build_retriever()
     retriever.use_mmr = False  # 关闭 MMR，纯 RRF 验证融合

@@ -72,6 +72,24 @@ class RetrievalConfig(BaseModel):
         return v
 
 
+class RagasConfig(BaseModel):
+    enabled: bool = False
+    metrics: list[str] = Field(default_factory=lambda: [
+        "faithfulness",
+        "answer_relevancy",
+        "context_precision",
+        "context_recall",
+    ])
+    sample_size: int = 20
+    top_k: int = 5
+    reference_max_chars: int = 4000
+    context_max_chars: int = 2000
+    judge_provider: str = "inherit_llm"
+    judge_model: str | None = None
+    judge_base_url: str | None = None
+    judge_api_key: str | None = None
+
+
 class IngestConfig(BaseModel):
     chunk_size: int = 512
     chunk_overlap: int = 64
@@ -94,16 +112,14 @@ class CacheConfig(BaseModel):
 
 
 class DatabaseConfig(BaseModel):
-    """数据库配置（MySQL 或 SQLite）。"""
-    provider: str = "sqlite"             # sqlite | mysql
+    """数据库配置（MySQL）。"""
+    provider: str = "mysql"             # mysql
     # MySQL 配置
     host: str = "127.0.0.1"
     port: int = 3306
     user: str = "root"
     password: str = "root"
     database: str = "standard_rag"
-    # SQLite 配置
-    path: str = "meta.db"
 
 
 class Settings(BaseSettings):
@@ -123,6 +139,7 @@ class Settings(BaseSettings):
     reranker: RerankerConfig = Field(default_factory=RerankerConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
+    ragas: RagasConfig = Field(default_factory=RagasConfig)
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)

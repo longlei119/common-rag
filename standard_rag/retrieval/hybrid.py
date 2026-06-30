@@ -40,6 +40,45 @@ def rrf(rankings: list[list[str]], k: int = 60, weights: list[float] | None = No
     return scores
 
 
+def _metadata_terms(text: str | None) -> list[str]:
+    import re
+
+    if not text:
+        return []
+    value = str(text).lower()
+    value = re.sub(r"[\\/|:：,，;；()（）\[\]【】._-]+", " ", value)
+    value = re.sub(r"\b\d+(?:\.\d+)*\b", " ", value)
+    terms = re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}", value)
+    seen: set[str] = set()
+    out: list[str] = []
+    for term in terms:
+        if term not in seen:
+            out.append(term)
+            seen.add(term)
+    return out
+
+
+def _metadata_match_bonus(query: str, chunk: Chunk) -> float:
+    normalized_query = query.lower().replace(" ", "")
+    if not normalized_query:
+        return 0.0
+
+    section_hits = sum(
+        1 for term in _metadata_terms(chunk.section)
+        if term in normalized_query or normalized_query in term
+    )
+
+    title_hits = 0
+    for key in ("doc_name", "file_name", "filename", "title"):
+        title_hits += sum(
+            1 for term in _metadata_terms(chunk.meta.get(key))
+            if term in normalized_query or normalized_query in term
+        )
+
+    bonus = min(section_hits, 3) * 0.02 + min(title_hits, 2) * 0.01
+    return min(bonus, 0.08)
+
+
 class HybridRetriever(Retriever):
     """BM25 + Dense 并行召回 → RRF 融合 → Rerank → MMR → 同源限流。"""
 
@@ -186,13 +225,20 @@ class HybridRetriever(Retriever):
             chunk_map.update({c.chunk_id: c for c, _ in sparse_hits})
             dense_scores = {c.chunk_id: s for c, s in dense_hits}
             sparse_scores = {c.chunk_id: s for c, s in sparse_hits}
+            metadata_scores = {
+                cid: _metadata_match_bonus(q, chunk)
+                for cid, chunk in chunk_map.items()
+            }
+            for cid, bonus in metadata_scores.items():
+                if bonus:
+                    fused[cid] = fused.get(cid, 0.0) + bonus
 
             candidates = [chunk_map[cid] for cid in fused if cid in chunk_map]
             candidates.sort(key=lambda c: fused.get(c.chunk_id, 0.0), reverse=True)
             trace_steps.append(TraceStep(
                 step="rrf_fusion",
                 latency_ms=rrf_latency,
-                params={"k": self.rrf_k},
+                params={"k": self.rrf_k, "metadata_boost": True},
                 input_count=len(dense_hits) + len(sparse_hits),
                 output_count=len(candidates),
             ))
@@ -202,6 +248,7 @@ class HybridRetriever(Retriever):
             dense_scores = {c.chunk_id: s for c, s in dense_hits}
             sparse_scores: dict[str, float] = {}
             fused: dict[str, float] = {}
+            metadata_scores: dict[str, float] = {}
             candidates = [c for c, _ in sorted(dense_hits, key=lambda x: x[1], reverse=True)]
             trace_steps.append(TraceStep(
                 step="skip_rrf",
@@ -281,6 +328,7 @@ class HybridRetriever(Retriever):
                     "bm25": sparse_scores.get(c.chunk_id, 0.0),
                     "dense": dense_scores.get(c.chunk_id, 0.0),
                     "fused": fused.get(c.chunk_id, 0.0),
+                    "metadata": metadata_scores.get(c.chunk_id, 0.0),
                     "rerank": rerank_scores.get(c.chunk_id, 0.0),
                 },
             )

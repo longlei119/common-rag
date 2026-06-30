@@ -9,6 +9,7 @@ from typing import Any
 
 from standard_rag.core.interfaces import KeywordStore
 from standard_rag.core.types import Chunk
+from standard_rag.retrieval.text import chunk_search_text
 from standard_rag.stores.vector.inmemory import _match_filters
 
 _TOKEN = re.compile(r"[a-zA-Z0-9_]+|[一-鿿]")
@@ -44,7 +45,7 @@ class InMemoryBM25Store(KeywordStore):
             if c.chunk_id in self._chunks:
                 self._remove_from_index(c.chunk_id)
             self._chunks[c.chunk_id] = c
-            toks = _tokenize(c.content)
+            toks = _tokenize(chunk_search_text(c))
             self._tokens[c.chunk_id] = toks
             for term in set(toks):
                 self._df[term] += 1

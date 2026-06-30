@@ -306,8 +306,8 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         <span style="font-size:11px;color:var(--muted)">条/页</span>
       </div>
       <table class="table">
-        <thead><tr><th>文档名称</th><th>来源</th><th>类型</th><th>租户</th><th>更新时间</th><th>操作</th></tr></thead>
-        <tbody id="ingest-docs"><tr><td colspan="6" class="empty">加载中...</td></tr></tbody>
+        <thead><tr><th>文档名称</th><th>来源</th><th>类型</th><th>租户</th><th>分块策略</th><th>更新时间</th><th>操作</th></tr></thead>
+        <tbody id="ingest-docs"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -386,7 +386,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <div class="card">
         <div class="card-head"><h3>任务列表</h3><span id="fi-tasks-meta" class="hint">—</span></div>
         <table class="table small">
-          <thead><tr><th>任务名称</th><th>状态</th><th>进度</th><th>文件数</th><th>分块数</th><th>操作</th></tr></thead>
+          <thead><tr><th>任务名称</th><th>状态</th><th>进度</th><th>文件数</th><th>分块数</th><th>耗时</th><th>操作</th></tr></thead>
           <tbody id="fi-tasks"><tr><td colspan="6" class="empty">暂无任务</td></tr></tbody>
         </table>
       </div>
@@ -410,6 +410,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
           <label>已处理</label>
           <span id="fi-processed">0</span> / <span id="fi-total">0</span> 文件
           <span style="margin-left:20px">总分块：<span id="fi-chunks">0</span></span>
+          <span id="fi-duration" class="muted" style="margin-left:20px"></span>
           <span id="fi-error" class="muted" style="margin-left:20px"></span>
         </div>
         <div style="margin-top:12px">
@@ -489,17 +490,57 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   <section class="page" id="page-evaluate">
     <header class="page-head">
       <h1>评估中心</h1>
-      <div class="actions"><button class="btn primary" onclick="runEval('dureader_5k')">运行评估</button><button class="btn ghost" onclick="loadGolden()">加载测试集</button></div>
+      <div class="actions"><button class="btn primary" onclick="runEval('dureader_5k')">运行检索评估</button><button class="btn ghost" onclick="loadGolden()">加载测试集</button></div>
     </header>
     <div class="card">
       <div class="card-head"><h3>内置 Benchmark</h3><span class="hint">DuReader：中文检索基准；dureader_5k：已灌入的 5000 文档子集</span></div>
       <table class="table">
         <thead><tr><th>数据集</th><th>语言</th><th>规模</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
-          <tr><td>DuReader 5K</td><td>ZH</td><td>5K docs / 1055 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader_5k')">查看测试集</button> <button class="link" onclick="runEval('dureader_5k')">评估</button></td></tr>
-          <tr><td>DuReader</td><td>ZH</td><td>100K docs / 2000 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader')">查看测试集</button> <button class="link" onclick="runEval('dureader')">评估</button></td></tr>
-          <tr><td>mini</td><td>ZH</td><td>6 docs / 5 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="runEval('mini')">评估</button></td></tr>
+          <tr><td>DuReader 5K</td><td>ZH</td><td>5K docs / 1055 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader_5k')">查看测试集</button> <button class="link" onclick="runEval('dureader_5k')">检索评估</button> <button class="link" onclick="runRagasEval('dureader_5k')">RAGAS评估</button></td></tr>
+          <tr><td>DuReader</td><td>ZH</td><td>100K docs / 2000 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="loadGolden('dureader')">查看测试集</button> <button class="link" onclick="runEval('dureader')">检索评估</button> <button class="link" onclick="runRagasEval('dureader')">RAGAS评估</button></td></tr>
+          <tr><td>mini</td><td>ZH</td><td>6 docs / 5 queries</td><td><span class="tag ok">就绪</span></td><td><button class="link" onclick="runEval('mini')">检索评估</button> <button class="link" onclick="runRagasEval('mini')">RAGAS评估</button></td></tr>
         </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>RAGAS 答案质量评估</h3><span class="hint">评估答案的忠实度、相关性、上下文精确度和召回率（需要配置 LLM）</span></div>
+      <div class="form-row">
+        <label>数据集</label>
+        <select id="ragas-benchmark">
+          <option value="mini">mini（快速测试）</option>
+          <option value="dureader_5k">dureader_5k（推荐）</option>
+          <option value="dureader">dureader</option>
+        </select>
+        <label>样本数</label>
+        <input id="ragas-sample-size" type="number" value="20" min="1" max="100"/>
+        <label>Top-K</label>
+        <input id="ragas-top-k" type="number" value="5" min="1" max="20"/>
+      </div>
+      <div style="margin-top:12px">
+        <button class="btn primary" onclick="runRagasEvalFromConfig()">运行 RAGAS 评估</button>
+        <button class="btn ghost" onclick="loadRagasHistory()">查看历史</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>RAGAS 评估结果</h3><span id="ragas-eval-meta" class="hint">尚未运行</span></div>
+      <table class="table">
+        <thead><tr><th>版本</th><th>数据集</th><th>样本数</th><th>Faithfulness</th><th>Answer Relevancy</th><th>Context Precision</th><th>Context Recall</th><th>P50 (ms)</th><th>P95 (ms)</th><th>时间</th></tr></thead>
+        <tbody id="ragas-eval-result"><tr><td colspan="10" class="empty">尚未运行</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>RAGAS 评估历史</h3><span id="ragas-history-meta" class="hint">—</span></div>
+      <table class="table">
+        <thead><tr><th>版本</th><th>数据集</th><th>样本数</th><th>Faithfulness</th><th>Answer Relevancy</th><th>Context Precision</th><th>Context Recall</th><th>P50</th><th>P95</th><th>时间</th></tr></thead>
+        <tbody id="ragas-history"><tr><td colspan="10" class="empty">加载中...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>RAGAS 每条样本详情</h3></div>
+      <table class="table">
+        <thead><tr><th>query_id</th><th>查询</th><th>答案</th><th>耗时(ms)</th><th>Faithfulness</th><th>Answer Relevancy</th><th>命中文档</th></tr></thead>
+        <tbody id="ragas-samples"><tr><td colspan="7" class="empty">尚未运行</td></tr></tbody>
       </table>
     </div>
     <div class="card">
@@ -515,14 +556,14 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       </table>
     </div>
     <div class="card">
-      <div class="card-head"><h3>评估结果</h3><span id="eval-meta" class="hint">尚未运行</span></div>
+      <div class="card-head"><h3>检索评估结果</h3><span id="eval-meta" class="hint">尚未运行</span></div>
       <table class="table">
         <thead><tr><th>版本</th><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50 (ms)</th><th>P95 (ms)</th><th>时间</th></tr></thead>
         <tbody id="eval-result"><tr><td colspan="9" class="empty">尚未运行</td></tr></tbody>
       </table>
     </div>
     <div class="card">
-      <div class="card-head"><h3>评估历史</h3><span id="eval-history-meta" class="hint">—</span></div>
+      <div class="card-head"><h3>检索评估历史</h3><span id="eval-history-meta" class="hint">—</span></div>
       <table class="table">
         <thead><tr><th>版本</th><th>数据集</th><th>样本数</th><th>Recall@5</th><th>Recall@10</th><th>NDCG@10</th><th>MRR@10</th><th>P50</th><th>P95</th><th>时间</th></tr></thead>
         <tbody id="eval-history"><tr><td colspan="10" class="empty">加载中...</td></tr></tbody>
@@ -577,6 +618,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
         <div class="dd-meta-row"><span class="dd-k">来源</span><span class="dd-v" id="dd-source">—</span></div>
         <div class="dd-meta-row"><span class="dd-k">访问组</span><span class="dd-v" id="dd-acl">—</span></div>
         <div class="dd-meta-row"><span class="dd-k">Chunks</span><span class="dd-v" id="dd-chunks-count">—</span></div>
+        <div class="dd-meta-row"><span class="dd-k">分块策略</span><span class="dd-v" id="dd-chunking-strategy">—</span></div>
         <div class="dd-meta-row"><span class="dd-k">meta</span><span class="dd-v mono" id="dd-meta">—</span></div>
       </div>
       <div class="dd-toolbar">
@@ -608,6 +650,9 @@ let recentQueries = [];
 
 function $(id){return document.getElementById(id);}
 function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escAttr(s){return esc(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function docFileUrl(docId){return API + '/docs/' + encodeURIComponent(docId) + '/file';}
+function importFileUrl(taskId, recordId){return API + '/api/file-import/task/' + encodeURIComponent(taskId) + '/files/' + encodeURIComponent(recordId) + '/file';}
 function fmtNumber(v, digits=3, fallback='—'){
   const n = Number(v);
   return Number.isFinite(n) ? n.toFixed(digits) : fallback;
@@ -642,7 +687,7 @@ function route(){
   if (hash === 'ingest') refreshDocs();
   if (hash === 'file-import') refreshImportTasks();
   if (hash === 'retrieve') loadRuntimeDefaults();
-  if (hash === 'evaluate') { loadEvalHistory(); loadLatestEval(); }
+  if (hash === 'evaluate') { loadEvalHistory(); loadLatestEval(); loadRagasHistory(); loadLatestRagasEval(); }
   if (hash === 'monitor') loadMetrics();
 }
 window.route = route;  // 暴露到全局
@@ -900,24 +945,28 @@ async function refreshDocs() {
   $('docs-next').disabled = docsPage >= docsTotalPages;
 
   if (!docs.length) {
-    $('ingest-docs').innerHTML = '<tr><td colspan="6" class="empty">暂无文档</td></tr>';
+    $('ingest-docs').innerHTML = '<tr><td colspan="7" class="empty">暂无文档</td></tr>';
     return;
   }
 
   $('ingest-docs').innerHTML = docs.map(d => {
     // 从 source 提取文件名
     const fileName = d.source ? d.source.split('/').pop().split('\\').pop() : d.doc_id;
+    const fileHref = docFileUrl(d.doc_id);
     // 从 mime 提取类型
     const fileType = d.mime ? d.mime.split('/').pop() : '—';
     // 格式化时间
     const updateTime = d.updated_at ? d.updated_at.split('T')[0] : '—';
+    // 获取分块策略
+    const chunkingStrategy = d.chunking_strategy || (d.meta && d.meta.chunking_strategy) || '—';
     return `<tr>
-      <td>${esc(fileName)}</td>
-      <td class="muted small" title="${esc(d.source||'')}">${esc((d.source||'').slice(0,40))}${(d.source||'').length>40?'...':''}</td>
+      <td><a class="link" href="${escAttr(fileHref)}" target="_blank" rel="noopener">${esc(fileName)}</a></td>
+      <td class="muted small" title="${escAttr(d.source||'')}">${esc((d.source||'').slice(0,40))}${(d.source||'').length>40?'...':''}</td>
       <td>${esc(fileType)}</td>
       <td>${esc(d.tenant_id)}</td>
+      <td class="muted small">${esc(chunkingStrategy)}</td>
       <td>${updateTime}</td>
-      <td><button class="link" onclick="openDocDrawer('${esc(d.doc_id)}')">详情</button> <button class="link" onclick="deleteDoc('${esc(d.doc_id)}')">删除</button></td>
+      <td><a class="link" href="${escAttr(fileHref)}" target="_blank" rel="noopener">原文件</a> <button class="link" onclick="openDocDrawer('${escAttr(d.doc_id)}')">详情</button> <button class="link" onclick="deleteDoc('${escAttr(d.doc_id)}')">删除</button></td>
     </tr>`;
   }).join('');
 }
@@ -948,10 +997,14 @@ async function openDocDrawer(docId){
   $('dd-sub').textContent = doc.doc_id;
   $('dd-docid').textContent = doc.doc_id;
   $('dd-tenant').textContent = doc.tenant_id;
-  $('dd-source').textContent = doc.source || '—';
+  $('dd-source').innerHTML = doc.source
+    ? `<a class="link" href="${escAttr(docFileUrl(doc.doc_id))}" target="_blank" rel="noopener">${esc(doc.source)}</a>`
+    : '—';
   $('dd-acl').textContent = (doc.access_groups||[]).join(', ') || '—';
   $('dd-chunks-count').textContent = doc.chunk_count;
   $('dd-meta').textContent = JSON.stringify(doc.meta||{});
+  const chunkingStrategy = doc.chunking_strategy || (doc.meta && doc.meta.chunking_strategy) || '—';
+  $('dd-chunking-strategy').textContent = chunkingStrategy;
   renderChunks();
   $('doc-drawer').classList.add('open');
 }
@@ -1265,6 +1318,147 @@ ${(data.retrieved_results||[]).map((r,i) => `${i+1}. ${r.is_positive ? '✓' : '
   goto('retrieve');
 }
 
+// ===== RAGAS 评估 =====
+async function runRagasEval(benchmark){
+  benchmark = benchmark || 'mini';
+  $('ragas-eval-meta').textContent = '运行中...';
+  $('ragas-eval-result').innerHTML = '<tr><td colspan="10" class="empty">运行中...</td></tr>';
+  $('ragas-samples').innerHTML = '<tr><td colspan="7" class="empty">运行中...</td></tr>';
+  const t0 = performance.now();
+
+  // 已预灌入的数据集跳过灌入步骤
+  const skipIngest = PRE_INGESTED_BENCHMARKS.includes(benchmark) ? '&skip_ingest=true' : '';
+  const r = await fetch(API + '/admin/eval/ragas?benchmark=' + encodeURIComponent(benchmark) + skipIngest);
+  const dt = (performance.now() - t0).toFixed(0);
+
+  if (!r.ok) {
+    const errorText = await r.text();
+    toast('RAGAS 评估失败: ' + errorText, 'bad');
+    $('ragas-eval-meta').textContent = '失败: ' + errorText.substring(0, 100);
+    $('ragas-eval-result').innerHTML = '<tr><td colspan="10" class="empty">评估失败</td></tr>';
+    return;
+  }
+
+  const d = await r.json();
+  renderRagasEvalResult(d, dt);
+  // 刷新历史记录
+  loadRagasHistory();
+  toast(`RAGAS 评估完成：Faithfulness=${d.metrics?.faithfulness || '-'}`);
+}
+
+async function runRagasEvalFromConfig(){
+  const benchmark = $('ragas-benchmark').value;
+  const sampleSize = $('ragas-sample-size').value;
+  const topK = $('ragas-top-k').value;
+
+  $('ragas-eval-meta').textContent = '运行中...';
+  $('ragas-eval-result').innerHTML = '<tr><td colspan="10" class="empty">运行中...</td></tr>';
+  $('ragas-samples').innerHTML = '<tr><td colspan="7" class="empty">运行中...</td></tr>';
+  const t0 = performance.now();
+
+  // 已预灌入的数据集跳过灌入步骤
+  const skipIngest = PRE_INGESTED_BENCHMARKS.includes(benchmark) ? '&skip_ingest=true' : '';
+  const params = `benchmark=${encodeURIComponent(benchmark)}&sample_size=${sampleSize}&top_k=${topK}${skipIngest}`;
+  const r = await fetch(API + '/admin/eval/ragas?' + params);
+  const dt = (performance.now() - t0).toFixed(0);
+
+  if (!r.ok) {
+    const errorText = await r.text();
+    toast('RAGAS 评估失败: ' + errorText, 'bad');
+    $('ragas-eval-meta').textContent = '失败: ' + errorText.substring(0, 100);
+    $('ragas-eval-result').innerHTML = '<tr><td colspan="10" class="empty">评估失败</td></tr>';
+    return;
+  }
+
+  const d = await r.json();
+  renderRagasEvalResult(d, dt);
+  loadRagasHistory();
+  toast(`RAGAS 评估完成：样本 ${d.num_samples}`);
+}
+
+function renderRagasEvalResult(d, dt){
+  const createdAt = d.created_at || new Date().toISOString();
+  const metrics = d.metrics || {};
+  const faithfulness = metrics.faithfulness ? fmtNumber(metrics.faithfulness, 4) : '—';
+  const answerRelevancy = metrics.answer_relevancy ? fmtNumber(metrics.answer_relevancy, 4) : '—';
+  const contextPrecision = metrics.context_precision ? fmtNumber(metrics.context_precision, 4) : '—';
+  const contextRecall = metrics.context_recall ? fmtNumber(metrics.context_recall, 4) : '—';
+
+  $('ragas-eval-meta').textContent = `v${d.id || '-'} · ${d.benchmark || '-'} · ${dt} ms · ${createdAt}`;
+  $('ragas-eval-result').innerHTML = `<tr>
+    <td>v${d.id || '-'}</td>
+    <td>${d.benchmark || '-'}</td>
+    <td>${d.num_samples}</td>
+    <td>${faithfulness}</td>
+    <td>${answerRelevancy}</td>
+    <td>${contextPrecision}</td>
+    <td>${contextRecall}</td>
+    <td>${d.latency_p50_ms}</td>
+    <td>${d.latency_p95_ms}</td>
+    <td>${createdAt}</td>
+  </tr>`;
+
+  $('ragas-samples').innerHTML = (d.per_sample||[]).map(s => {
+    const scores = s.scores || {};
+    const sFaithfulness = scores.faithfulness ? fmtNumber(scores.faithfulness, 4) : '—';
+    const sAnswerRelevancy = scores.answer_relevancy ? fmtNumber(scores.answer_relevancy, 4) : '—';
+    const answerPreview = s.answer ? (s.answer.length > 50 ? s.answer.substring(0, 50) + '...' : s.answer) : '—';
+    return `<tr>
+      <td>${esc(s.query_id)}</td>
+      <td>${esc(s.query)}</td>
+      <td style="font-size:12px">${esc(answerPreview)}</td>
+      <td>${s.latency_ms}</td>
+      <td>${sFaithfulness}</td>
+      <td>${sAnswerRelevancy}</td>
+      <td>${esc((s.hit_doc_ids||[]).join(', '))}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadRagasHistory(benchmark){
+  const url = API + '/admin/eval/ragas/history?limit=10' + (benchmark ? '&benchmark=' + benchmark : '');
+  const r = await fetch(url);
+  if (!r.ok) {
+    $('ragas-history').innerHTML = '<tr><td colspan="10" class="empty">加载失败</td></tr>';
+    return;
+  }
+  const data = await r.json();
+  if (!data.results || !data.results.length) {
+    $('ragas-history').innerHTML = '<tr><td colspan="10" class="empty">暂无 RAGAS 评估记录</td></tr>';
+    $('ragas-history-meta').textContent = '暂无记录';
+    return;
+  }
+  $('ragas-history-meta').textContent = `共 ${data.results.length} 条记录`;
+  $('ragas-history').innerHTML = data.results.map(h => {
+    const faithfulness = h.faithfulness ? fmtNumber(h.faithfulness, 4) : '—';
+    const answerRelevancy = h.answer_relevancy ? fmtNumber(h.answer_relevancy, 4) : '—';
+    const contextPrecision = h.context_precision ? fmtNumber(h.context_precision, 4) : '—';
+    const contextRecall = h.context_recall ? fmtNumber(h.context_recall, 4) : '—';
+    return `<tr>
+      <td>v${h.id}</td>
+      <td>${esc(h.benchmark)}</td>
+      <td>${h.num_samples}</td>
+      <td>${faithfulness}</td>
+      <td>${answerRelevancy}</td>
+      <td>${contextPrecision}</td>
+      <td>${contextRecall}</td>
+      <td>${h.latency_p50_ms}</td>
+      <td>${h.latency_p95_ms}</td>
+      <td>${h.created_at}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadLatestRagasEval(benchmark){
+  try {
+    const url = API + '/admin/eval/ragas/latest' + (benchmark ? '?benchmark=' + benchmark : '');
+    const r = await fetch(url);
+    if (!r.ok) { return; }
+    const d = await r.json();
+    renderRagasEvalResult(d, 0);
+  } catch (e) {}
+}
+
 // ===== 监控 =====
 async function loadMetrics(){
   try {
@@ -1312,18 +1506,31 @@ async function refreshImportTasks() {
   const tasks = data.data || [];
   $('fi-tasks-meta').textContent = `共 ${tasks.length} 个任务`;
   if (!tasks.length) {
-    $('fi-tasks').innerHTML = '<tr><td colspan="6" class="empty">暂无任务</td></tr>';
+    $('fi-tasks').innerHTML = '<tr><td colspan="7" class="empty">暂无任务</td></tr>';
     return;
   }
   $('fi-tasks').innerHTML = tasks.map(t => {
     const statusClass = t.status === 'COMPLETED' ? 'ok' : (t.status === 'FAILED' ? 'warn' : (t.status === 'RUNNING' ? 'run' : ''));
     const progress = t.total_files ? Math.round(t.processed_files / t.total_files * 100) : 0;
+    // 格式化耗时
+    let durationText = '—';
+    if (t.duration_ms) {
+      const ms = t.duration_ms;
+      if (ms < 1000) {
+        durationText = `${ms}ms`;
+      } else if (ms < 60000) {
+        durationText = `${(ms / 1000).toFixed(1)}s`;
+      } else {
+        durationText = `${(ms / 60000).toFixed(1)}min`;
+      }
+    }
     return `<tr>
       <td><a class="link" onclick="selectImportTask(${t.id})">${esc(t.task_name)}</a></td>
       <td><span class="tag ${statusClass}">${t.status}</span></td>
       <td><div class="bar"><span style="width:${progress}%"></span></div> ${progress}%</td>
       <td>${t.processed_files}/${t.total_files}</td>
       <td>${t.total_chunks}</td>
+      <td class="muted small">${esc(durationText)}</td>
       <td><button class="link" onclick="selectImportTask(${t.id})">详情</button></td>
     </tr>`;
   }).join('');
@@ -1382,6 +1589,32 @@ async function loadImportProgress() {
   $('fi-chunks').textContent = p.totalChunks;
   $('fi-current-file').textContent = p.currentFile || '—';
   $('fi-error').textContent = p.errorMessage || '';
+
+  // 显示耗时信息
+  let durationText = '';
+  if (p.durationMs) {
+    const ms = p.durationMs;
+    if (ms < 1000) {
+      durationText = `耗时：${ms}ms`;
+    } else if (ms < 60000) {
+      durationText = `耗时：${(ms / 1000).toFixed(1)}s`;
+    } else {
+      durationText = `耗时：${(ms / 60000).toFixed(1)}min`;
+    }
+  } else if (p.startTime && p.status === 'RUNNING') {
+    // 计算正在运行的任务已用时间
+    const start = new Date(p.startTime);
+    const now = new Date();
+    const elapsed = now - start;
+    if (elapsed < 1000) {
+      durationText = `已运行：${elapsed}ms`;
+    } else if (elapsed < 60000) {
+      durationText = `已运行：${(elapsed / 1000).toFixed(1)}s`;
+    } else {
+      durationText = `已运行：${(elapsed / 60000).toFixed(1)}min`;
+    }
+  }
+  $('fi-duration').textContent = durationText;
 
   // 按钮状态
   const isRunning = p.status === 'RUNNING';
@@ -1464,8 +1697,9 @@ async function loadImportFiles() {
   $('fi-files').innerHTML = data.data.map(f => {
     const statusClass = f.status === 'COMPLETED' ? 'ok' : (f.status === 'FAILED' ? 'warn' : (f.status === 'SKIPPED' ? '' : 'run'));
     const sizeKB = (f.file_size / 1024).toFixed(1);
+    const fileHref = importFileUrl(fiCurrentTaskId, f.id);
     return `<tr>
-      <td title="${esc(f.file_path)}">${esc(f.file_name)}</td>
+      <td title="${escAttr(f.file_path)}"><a class="link" href="${escAttr(fileHref)}" target="_blank" rel="noopener">${esc(f.file_name)}</a></td>
       <td>${f.file_type}</td>
       <td>${sizeKB} KB</td>
       <td><span class="tag ${statusClass}">${f.status}</span></td>

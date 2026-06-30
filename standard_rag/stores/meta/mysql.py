@@ -49,7 +49,7 @@ class MySQLMetaStore:
                 database=self._database,
                 charset="utf8mb4",
                 cursorclass=pymysql.cursors.DictCursor,
-                autocommit=False,
+                autocommit=True,
             )
         return self._local.conn
 
@@ -66,11 +66,12 @@ class MySQLMetaStore:
                 tenant_id VARCHAR(64) NOT NULL,
                 doc_name VARCHAR(255),
                 source VARCHAR(500),
-                mime VARCHAR(64),
+                mime VARCHAR(128),
                 hash VARCHAR(64),
                 version INT DEFAULT 1,
                 access_groups TEXT,
                 meta TEXT,
+                chunking_strategy VARCHAR(128),
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 INDEX idx_docs_tenant (tenant_id)
@@ -100,22 +101,30 @@ class MySQLMetaStore:
             """
         )
 
-        # 评估结果表
+        # 评估结果表（支持普通评估和 RAGAS 评估）
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS eval_results (
                 id INT AUTO_INCREMENT PRIMARY KEY,
+                eval_type VARCHAR(20) DEFAULT 'retrieval',
                 benchmark VARCHAR(64) NOT NULL,
+                tenant_id VARCHAR(64),
                 num_samples INT NOT NULL,
-                recall_at_5 DOUBLE NOT NULL,
-                recall_at_10 DOUBLE NOT NULL,
-                ndcg_at_10 DOUBLE NOT NULL,
-                mrr_at_10 DOUBLE NOT NULL,
-                latency_p50_ms DOUBLE NOT NULL,
-                latency_p95_ms DOUBLE NOT NULL,
+                recall_at_5 DOUBLE DEFAULT 0,
+                recall_at_10 DOUBLE DEFAULT 0,
+                ndcg_at_10 DOUBLE DEFAULT 0,
+                mrr_at_10 DOUBLE DEFAULT 0,
+                latency_p50_ms DOUBLE DEFAULT 0,
+                latency_p95_ms DOUBLE DEFAULT 0,
+                faithfulness DOUBLE DEFAULT 0,
+                answer_relevancy DOUBLE DEFAULT 0,
+                context_precision DOUBLE DEFAULT 0,
+                context_recall DOUBLE DEFAULT 0,
+                metrics TEXT,
                 per_sample TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_eval_benchmark (benchmark),
+                INDEX idx_eval_type (eval_type),
                 INDEX idx_eval_created (created_at DESC)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """
@@ -139,6 +148,9 @@ class MySQLMetaStore:
                 total_chunks INT DEFAULT 0,
                 error_message TEXT,
                 deleted TINYINT DEFAULT 0,
+                start_time TIMESTAMP NULL,
+                end_time TIMESTAMP NULL,
+                duration_ms BIGINT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 INDEX idx_task_status (status)
@@ -171,17 +183,87 @@ class MySQLMetaStore:
             """
         )
 
+        # 迁移：为现有表添加新列
+        self._migrate_columns(cursor)
+
         conn.commit()
+
+    def _migrate_columns(self, cursor) -> None:
+        """迁移：为现有表添加缺失的列。"""
+        try:
+            cursor.execute("SHOW COLUMNS FROM docs LIKE 'mime'")
+            row = cursor.fetchone()
+            if row and str(row.get("Type", "")).lower() == "varchar(64)":
+                cursor.execute("ALTER TABLE docs MODIFY COLUMN mime VARCHAR(128)")
+        except pymysql.Error:
+            pass
+
+        # 检查并添加 chunking_strategy 列到 docs 表
+        try:
+            cursor.execute("SELECT chunking_strategy FROM docs LIMIT 1")
+        except pymysql.Error:
+            try:
+                cursor.execute("ALTER TABLE docs ADD COLUMN chunking_strategy VARCHAR(128) AFTER meta")
+            except pymysql.Error:
+                pass
+
+        # 检查并添加 start_time, end_time, duration_ms 列到 file_import_task 表
+        try:
+            cursor.execute("SELECT start_time FROM file_import_task LIMIT 1")
+        except pymysql.Error:
+            try:
+                cursor.execute("ALTER TABLE file_import_task ADD COLUMN start_time TIMESTAMP NULL AFTER deleted")
+            except pymysql.Error:
+                pass
+
+        try:
+            cursor.execute("SELECT end_time FROM file_import_task LIMIT 1")
+        except pymysql.Error:
+            try:
+                cursor.execute("ALTER TABLE file_import_task ADD COLUMN end_time TIMESTAMP NULL AFTER start_time")
+            except pymysql.Error:
+                pass
+
+        try:
+            cursor.execute("SELECT duration_ms FROM file_import_task LIMIT 1")
+        except pymysql.Error:
+            try:
+                cursor.execute("ALTER TABLE file_import_task ADD COLUMN duration_ms BIGINT AFTER end_time")
+            except pymysql.Error:
+                pass
+
+        # 迁移 eval_results 表以支持 RAGAS 评估
+        try:
+            cursor.execute("SELECT eval_type FROM eval_results LIMIT 1")
+        except pymysql.Error:
+            try:
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN eval_type VARCHAR(20) DEFAULT 'retrieval' AFTER id")
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN tenant_id VARCHAR(64) AFTER benchmark")
+                cursor.execute("ALTER TABLE eval_results MODIFY COLUMN recall_at_5 DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results MODIFY COLUMN recall_at_10 DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results MODIFY COLUMN ndcg_at_10 DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results MODIFY COLUMN mrr_at_10 DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results MODIFY COLUMN latency_p50_ms DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results MODIFY COLUMN latency_p95_ms DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN faithfulness DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN answer_relevancy DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN context_precision DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN context_recall DOUBLE DEFAULT 0")
+                cursor.execute("ALTER TABLE eval_results ADD COLUMN metrics TEXT")
+                cursor.execute("ALTER TABLE eval_results ADD INDEX idx_eval_type (eval_type)")
+            except pymysql.Error:
+                pass
 
     # ---- 文档 ----
     def upsert_doc(self, doc: Document) -> None:
         conn = self._conn()
         cursor = conn.cursor()
         doc_name = doc.meta.get("doc_name") or doc.meta.get("title") or doc.doc_id[:20]
+        chunking_strategy = doc.meta.get("chunking_strategy")
         cursor.execute(
             """
-            INSERT INTO docs (doc_id, tenant_id, doc_name, source, mime, access_groups, meta)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO docs (doc_id, tenant_id, doc_name, source, mime, access_groups, meta, chunking_strategy)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE
                 tenant_id=VALUES(tenant_id),
                 doc_name=VALUES(doc_name),
@@ -189,12 +271,14 @@ class MySQLMetaStore:
                 mime=VALUES(mime),
                 access_groups=VALUES(access_groups),
                 meta=VALUES(meta),
+                chunking_strategy=VALUES(chunking_strategy),
                 updated_at=CURRENT_TIMESTAMP
             """,
             (
                 doc.doc_id, doc.tenant_id, doc_name, doc.source, doc.mime,
                 json.dumps(doc.access_groups, ensure_ascii=False),
                 json.dumps(doc.meta, ensure_ascii=False),
+                chunking_strategy,
             ),
         )
         conn.commit()
@@ -326,55 +410,87 @@ class MySQLMetaStore:
     def save_eval_result(self, benchmark: str, report: dict) -> int:
         conn = self._conn()
         cursor = conn.cursor()
+        eval_type = report.get("eval_type", "retrieval")
+        tenant_id = report.get("tenant_id")
+        metrics_json = json.dumps(report.get("metrics", {}), ensure_ascii=False)
+
         cursor.execute(
             """
-            INSERT INTO eval_results (benchmark, num_samples, recall_at_5, recall_at_10,
-                ndcg_at_10, mrr_at_10, latency_p50_ms, latency_p95_ms, per_sample)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO eval_results (eval_type, benchmark, tenant_id, num_samples, recall_at_5, recall_at_10,
+                ndcg_at_10, mrr_at_10, latency_p50_ms, latency_p95_ms,
+                faithfulness, answer_relevancy, context_precision, context_recall, metrics, per_sample)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
+                eval_type,
                 benchmark,
+                tenant_id,
                 report["num_samples"],
-                report["recall_at_5"],
-                report["recall_at_10"],
-                report["ndcg_at_10"],
-                report["mrr_at_10"],
-                report["latency_p50_ms"],
-                report["latency_p95_ms"],
+                report.get("recall_at_5", 0),
+                report.get("recall_at_10", 0),
+                report.get("ndcg_at_10", 0),
+                report.get("mrr_at_10", 0),
+                report.get("latency_p50_ms", 0),
+                report.get("latency_p95_ms", 0),
+                report.get("faithfulness", 0),
+                report.get("answer_relevancy", 0),
+                report.get("context_precision", 0),
+                report.get("context_recall", 0),
+                metrics_json,
                 json.dumps(report.get("per_sample", []), ensure_ascii=False),
             ),
         )
         conn.commit()
         return cursor.lastrowid
 
-    def get_latest_eval_result(self, benchmark: str | None = None) -> dict[str, Any] | None:
+    def save_ragas_eval_result(self, benchmark: str, tenant_id: str | None, report: dict) -> int:
+        """保存 RAGAS 评估结果。"""
+        report["eval_type"] = "ragas"
+        report["tenant_id"] = tenant_id
+        return self.save_eval_result(benchmark, report)
+
+    def get_latest_eval_result(self, benchmark: str | None = None, eval_type: str | None = None) -> dict[str, Any] | None:
         cursor = self._conn().cursor()
+        conditions = []
+        params = []
+
         if benchmark:
-            cursor.execute(
-                "SELECT * FROM eval_results WHERE benchmark=%s ORDER BY created_at DESC LIMIT 1",
-                (benchmark,),
-            )
-        else:
-            cursor.execute("SELECT * FROM eval_results ORDER BY created_at DESC LIMIT 1")
+            conditions.append("benchmark=%s")
+            params.append(benchmark)
+        if eval_type:
+            conditions.append("eval_type=%s")
+            params.append(eval_type)
+
+        where_sql = "WHERE " + " AND ".join(conditions) if conditions else ""
+        cursor.execute(
+            f"SELECT * FROM eval_results {where_sql} ORDER BY created_at DESC LIMIT 1",
+            params,
+        )
         row = cursor.fetchone()
         return _row_to_eval(row) if row else None
 
-    def list_eval_results(self, benchmark: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    def list_eval_results(self, benchmark: str | None = None, eval_type: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         cursor = self._conn().cursor()
+        conditions = []
+        params = []
+
         if benchmark:
-            cursor.execute(
-                "SELECT id, benchmark, num_samples, recall_at_5, recall_at_10, ndcg_at_10, "
-                "mrr_at_10, latency_p50_ms, latency_p95_ms, created_at "
-                "FROM eval_results WHERE benchmark=%s ORDER BY created_at DESC LIMIT %s",
-                (benchmark, limit),
-            )
-        else:
-            cursor.execute(
-                "SELECT id, benchmark, num_samples, recall_at_5, recall_at_10, ndcg_at_10, "
-                "mrr_at_10, latency_p50_ms, latency_p95_ms, created_at "
-                "FROM eval_results ORDER BY created_at DESC LIMIT %s",
-                (limit,),
-            )
+            conditions.append("benchmark=%s")
+            params.append(benchmark)
+        if eval_type:
+            conditions.append("eval_type=%s")
+            params.append(eval_type)
+
+        where_sql = "WHERE " + " AND ".join(conditions) if conditions else ""
+        params.append(limit)
+
+        cursor.execute(
+            f"SELECT id, eval_type, benchmark, tenant_id, num_samples, recall_at_5, recall_at_10, ndcg_at_10, "
+            "mrr_at_10, latency_p50_ms, latency_p95_ms, "
+            "faithfulness, answer_relevancy, context_precision, context_recall, created_at "
+            f"FROM eval_results {where_sql} ORDER BY created_at DESC LIMIT %s",
+            params,
+        )
         rows = cursor.fetchall()
         return [_row_to_eval_summary(r) for r in rows]
 
@@ -498,6 +614,15 @@ class MySQLMetaStore:
             "page_size": page_size,
         }
 
+    def get_import_record(self, task_id: int, record_id: int) -> dict[str, Any] | None:
+        """获取单条文件入库记录。"""
+        cursor = self._conn().cursor()
+        cursor.execute(
+            "SELECT * FROM file_import_record WHERE id=%s AND task_id=%s AND deleted=0",
+            (record_id, task_id),
+        )
+        return cursor.fetchone()
+
     def update_import_record(self, record_id: int, updates: dict) -> None:
         """更新记录状态。"""
         conn = self._conn()
@@ -532,8 +657,9 @@ def _row_to_doc(row: dict) -> dict[str, Any]:
         "version": row.get("version", 1),
         "access_groups": json.loads(row.get("access_groups") or "[]"),
         "meta": json.loads(row.get("meta") or "{}"),
-        "created_at": str(row["created_at"]),
-        "updated_at": str(row["updated_at"]),
+        "chunking_strategy": row.get("chunking_strategy"),
+        "created_at": str(row["created_at"]) if row.get("created_at") else None,
+        "updated_at": str(row["updated_at"]) if row.get("updated_at") else None,
     }
 
 
@@ -555,29 +681,42 @@ def _row_to_chunk(row: dict) -> dict[str, Any]:
 def _row_to_eval(row: dict) -> dict[str, Any]:
     return {
         "id": row["id"],
+        "eval_type": row.get("eval_type", "retrieval"),
         "benchmark": row["benchmark"],
+        "tenant_id": row.get("tenant_id"),
         "num_samples": row["num_samples"],
-        "recall_at_5": row["recall_at_5"],
-        "recall_at_10": row["recall_at_10"],
-        "ndcg_at_10": row["ndcg_at_10"],
-        "mrr_at_10": row["mrr_at_10"],
-        "latency_p50_ms": row["latency_p50_ms"],
-        "latency_p95_ms": row["latency_p95_ms"],
+        "recall_at_5": row.get("recall_at_5", 0),
+        "recall_at_10": row.get("recall_at_10", 0),
+        "ndcg_at_10": row.get("ndcg_at_10", 0),
+        "mrr_at_10": row.get("mrr_at_10", 0),
+        "latency_p50_ms": row.get("latency_p50_ms", 0),
+        "latency_p95_ms": row.get("latency_p95_ms", 0),
+        "faithfulness": row.get("faithfulness", 0),
+        "answer_relevancy": row.get("answer_relevancy", 0),
+        "context_precision": row.get("context_precision", 0),
+        "context_recall": row.get("context_recall", 0),
+        "metrics": json.loads(row.get("metrics") or "{}"),
         "per_sample": json.loads(row.get("per_sample") or "[]"),
-        "created_at": str(row["created_at"]),
+        "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }
 
 
 def _row_to_eval_summary(row: dict) -> dict[str, Any]:
     return {
         "id": row["id"],
+        "eval_type": row.get("eval_type", "retrieval"),
         "benchmark": row["benchmark"],
+        "tenant_id": row.get("tenant_id"),
         "num_samples": row["num_samples"],
-        "recall_at_5": row["recall_at_5"],
-        "recall_at_10": row["recall_at_10"],
-        "ndcg_at_10": row["ndcg_at_10"],
-        "mrr_at_10": row["mrr_at_10"],
-        "latency_p50_ms": row["latency_p50_ms"],
-        "latency_p95_ms": row["latency_p95_ms"],
-        "created_at": str(row["created_at"]),
+        "recall_at_5": row.get("recall_at_5", 0),
+        "recall_at_10": row.get("recall_at_10", 0),
+        "ndcg_at_10": row.get("ndcg_at_10", 0),
+        "mrr_at_10": row.get("mrr_at_10", 0),
+        "latency_p50_ms": row.get("latency_p50_ms", 0),
+        "latency_p95_ms": row.get("latency_p95_ms", 0),
+        "faithfulness": row.get("faithfulness", 0),
+        "answer_relevancy": row.get("answer_relevancy", 0),
+        "context_precision": row.get("context_precision", 0),
+        "context_recall": row.get("context_recall", 0),
+        "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }

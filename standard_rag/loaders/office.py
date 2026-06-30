@@ -20,8 +20,11 @@ class WordLoader(Loader):
             t = para.text.strip()
             if t:
                 style = para.style.name if para.style else ""
-                if style.startswith("Heading"):
-                    parts.append(f"# {t}")
+                if _is_toc_style(style):
+                    continue
+                level = _heading_level(style)
+                if level:
+                    parts.append(f"{'#' * level} {t}")
                 else:
                     parts.append(t)
         for table in d.tables:
@@ -35,6 +38,24 @@ class WordLoader(Loader):
             content=content, meta={"ext": "docx"},
             tenant_id=tenant_id, access_groups=list(access_groups or []),
         )
+
+
+def _is_toc_style(style: str) -> bool:
+    name = (style or "").strip().lower()
+    return name == "toc heading" or name.startswith("toc ")
+
+
+def _heading_level(style: str) -> int | None:
+    name = (style or "").strip().lower()
+    for prefix in ("heading", "标题"):
+        if name.startswith(prefix):
+            tail = name.replace(prefix, "", 1).strip()
+            try:
+                level = int(tail.split()[0])
+            except (IndexError, ValueError):
+                return 1
+            return max(1, min(level, 6))
+    return None
 
 
 class ExcelLoader(Loader):

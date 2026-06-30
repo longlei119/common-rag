@@ -137,17 +137,16 @@ def test_pdf_loader_extracts_table():
 
 
 def test_pdf_loader_ocr_fallback_lazy_import():
-    """未安装 rapidocr-onnxruntime 时，OCR 方法抛 ImportError 且 message 含安装提示。"""
+    """缺少 OCR 依赖时应跳过 OCR，而不是让普通 PDF 入库失败。"""
     pytest.importorskip("fitz")
     from standard_rag.loaders.pdf import PdfLoader
     loader = PdfLoader()
-    # 直接调用 _ocr_page（未装 OCR 时应抛 ImportError）
+    # 直接调用 OCR；未装可选 OCR 依赖时返回空字符串。
     import importlib
     try:
         importlib.import_module("rapidocr_onnxruntime")
     except ImportError:
-        with pytest.raises(ImportError, match="rapidocr"):
-            loader._ocr_page_image(b"\x00" * 100)
+        assert loader._ocr_page_image(b"\x00" * 100) == ""
 
 
 # ---- Word loader ----

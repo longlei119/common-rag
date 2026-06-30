@@ -27,6 +27,8 @@ class HierarchicalChunker(Chunker):
         self._child = RecursiveChunker(chunk_size=child_size, overlap=child_overlap)
         self.parent_size = parent_size
         self.child_size = child_size
+        self.parent_overlap = parent_overlap
+        self.child_overlap = child_overlap
 
     def name(self) -> str:
         return "hierarchical"

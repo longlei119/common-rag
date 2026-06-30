@@ -4,6 +4,14 @@
 tenant:
   default: default
 
+database:
+  provider: mysql
+  host: 127.0.0.1
+  port: 3306
+  user: root
+  password: root
+  database: standard_rag
+
 embedder:
   # 使用本地模型（已包含在项目中，支持离线运行）
   provider: bge_small_zh

@@ -10,11 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from standard_rag.core.types import Document
 from standard_rag.evaluate.benchmarks import build_benchmark
 from standard_rag.evaluate.dataset import GoldenSample
+from standard_rag.evaluate.ragas_runner import RagasEvalError, RagasEvalRunner
 from standard_rag.evaluate.runner import EvalRunner
 from standard_rag.sdk import RAGClient
 
@@ -173,6 +175,22 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         doc["chunk_count"] = len(chunks)
         return doc
 
+    @app.get("/docs/{doc_id}/file")
+    def get_doc_file(doc_id: str):
+        """查看文档原文件。"""
+        doc = rag.meta_store.get_doc(doc_id)
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"doc_id={doc_id} 不存在")
+        path = Path(doc.get("source") or "")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="原文件不存在或当前服务无法访问")
+        return FileResponse(
+            path,
+            filename=path.name,
+            media_type=doc.get("mime") or None,
+            content_disposition_type="inline",
+        )
+
     @app.get("/metrics")
     def metrics():
         """监控指标快照（duplicate_rate / invalid_rate / noise_rate / P95 / cache_hit）。"""
@@ -190,6 +208,7 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         return {"spans": rag.tracer.to_dict()}
 
     @app.get("/admin/eval")
+    @app.post("/admin/eval")
     def run_eval(benchmark: str = "mini", top_k: int = 10, skip_ingest: bool = False, tenant_id: str | None = None):
         """跑 benchmark 评估，返回指标报告。支持 mini / mteb_zh / dureader / dureader_5k。
 
@@ -221,12 +240,9 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         # 灌入数据（除非 skip_ingest=True 或 corpus 为空）
         if not skip_ingest and corpus:
             # 检查是否已灌入（避免重复）
-            import sqlite3
-            conn = sqlite3.connect(rag.meta_store._path)
-            cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM docs WHERE tenant_id = ?", (tenant_id,))
-            existing_count = cur.fetchone()[0]
-            conn.close()
+            existing_count = rag.meta_store.list_docs(
+                tenant_id=tenant_id, page=1, page_size=1,
+            )["total"]
 
             if existing_count < len(corpus):
                 # 需要灌入
@@ -252,6 +268,79 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
         eval_id = rag.meta_store.save_eval_result(benchmark, result)
         result["id"] = eval_id
 
+        return result
+
+    @app.post("/admin/eval/ragas")
+    @app.get("/admin/eval/ragas")
+    def run_ragas_eval(
+        benchmark: str = "mini",
+        top_k: int | None = None,
+        sample_size: int | None = None,
+        skip_ingest: bool = False,
+        tenant_id: str | None = None,
+    ):
+        bm = build_benchmark(benchmark)
+        if bm is None:
+            raise HTTPException(status_code=400, detail=f"未知 benchmark '{benchmark}'")
+        try:
+            corpus, queries, qrels = bm.load()
+        except NotImplementedError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+        if tenant_id is None:
+            tenant_id = "test512" if benchmark == "dureader_5k" else f"eval_{benchmark}"
+
+        if not skip_ingest and corpus:
+            existing_count = rag.meta_store.list_docs(
+                tenant_id=tenant_id, page=1, page_size=1,
+            )["total"]
+            if existing_count < len(corpus):
+                for doc_id, text in corpus.items():
+                    rag.ingest_pipeline.ingest_document(Document(
+                        doc_id=doc_id, source=f"{benchmark}://{doc_id}", mime="text/plain",
+                        content=text, tenant_id=tenant_id,
+                    ))
+
+        samples = [
+            GoldenSample(query_id=qid, query=q, positive_doc_ids=qrels[qid])
+            for qid, q in queries.items()
+            if qrels.get(qid)
+        ]
+        runner = RagasEvalRunner(
+            rag=rag,
+            samples=samples,
+            corpus=corpus,
+            tenant_id=tenant_id,
+            config=rag.settings.ragas,
+            top_k=top_k,
+            sample_size=sample_size,
+        )
+        try:
+            result = runner.run()
+        except RagasEvalError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        result["benchmark"] = benchmark
+        result["tenant_id"] = tenant_id
+        result["eval_type"] = "ragas"
+
+        # 保存 RAGAS 评估结果到数据库
+        eval_id = rag.meta_store.save_ragas_eval_result(benchmark, tenant_id, result)
+        result["id"] = eval_id
+
+        return result
+
+    @app.get("/admin/eval/ragas/history")
+    def list_ragas_eval_history(benchmark: str | None = None, limit: int = 20):
+        """列出 RAGAS 评估历史记录。"""
+        results = rag.meta_store.list_eval_results(benchmark, eval_type="ragas", limit=limit)
+        return {"results": results, "total": len(results)}
+
+    @app.get("/admin/eval/ragas/latest")
+    def get_ragas_eval_latest(benchmark: str | None = None):
+        """获取最近的 RAGAS 评估结果。"""
+        result = rag.meta_store.get_latest_eval_result(benchmark, eval_type="ragas")
+        if result is None:
+            raise HTTPException(status_code=404, detail="暂无 RAGAS 评估记录")
         return result
 
     @app.get("/admin/eval/history")
@@ -302,14 +391,7 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
             raise HTTPException(status_code=404, detail=str(e))
 
         # 检查已灌入的文档（查询全部，不分页）
-        ingested_doc_ids = set()
-        import sqlite3
-        conn = sqlite3.connect(rag.meta_store._path)
-        cur = conn.cursor()
-        cur.execute("SELECT doc_id FROM docs")
-        for row in cur.fetchall():
-            ingested_doc_ids.add(row[0])
-        conn.close()
+        ingested_doc_ids = _list_doc_ids(rag)
 
         # 构建 samples
         all_samples = []
@@ -414,6 +496,20 @@ def _result_to_dict(r) -> dict:
         "tenant_id": r.chunk.tenant_id,
         "meta": r.chunk.meta,
     }
+
+
+def _list_doc_ids(rag: RAGClient) -> set[str]:
+    doc_ids: set[str] = set()
+    page = 1
+    page_size = 1000
+    while True:
+        result = rag.meta_store.list_docs(page=page, page_size=page_size)
+        docs = result["docs"]
+        doc_ids.update(d["doc_id"] for d in docs)
+        if page >= result.get("total_pages", 0) or not docs:
+            break
+        page += 1
+    return doc_ids
 
 
 def _chunk_to_dict(c) -> dict:

@@ -87,3 +87,17 @@ def test_bm25_filters_by_tenant():
     hits = bm.search("apple", top_k=5, filters={"tenant_id": "t1"})
     assert len(hits) == 1
     assert hits[0][0].tenant_id == "t1"
+
+
+def test_bm25_indexes_section_and_file_name_without_polluting_content():
+    bm = InMemoryBM25Store()
+    chunk = _chunk(1, "无大束水流直接冲刷防火墙")
+    chunk.section = "1 简介 / 1.2 评价指标"
+    chunk.meta["file_name"] = "整车涉水分析规范.docx"
+
+    bm.upsert([chunk])
+
+    hits = bm.search("整车涉水分析规范 简介 评价指标", top_k=5)
+    assert len(hits) == 1
+    assert hits[0][0].chunk_id == chunk.chunk_id
+    assert hits[0][0].content == "无大束水流直接冲刷防火墙"

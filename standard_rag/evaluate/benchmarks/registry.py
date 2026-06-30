@@ -6,6 +6,7 @@ from standard_rag.evaluate.benchmarks.base import BenchmarkDataset
 from standard_rag.evaluate.benchmarks.beir import BeirAdapter
 from standard_rag.evaluate.benchmarks.beir_scifact import BeirScifactBenchmark
 from standard_rag.evaluate.benchmarks.dureader import DuReaderBenchmark
+from standard_rag.evaluate.benchmarks.dureader_5k import DuReader5kBenchmark
 from standard_rag.evaluate.benchmarks.mini import MiniBenchmark
 from standard_rag.evaluate.benchmarks.mteb_zh import MtebZhBenchmark
 
@@ -28,6 +29,8 @@ def build_benchmark(name: str, **kwargs) -> BenchmarkDataset | None:
         return MtebZhBenchmark()
     if n == "dureader":
         return DuReaderBenchmark()
+    if n == "dureader_5k":
+        return DuReader5kBenchmark()
     if n == "beir":
         if "local_dir" not in kwargs:
             return None
