@@ -329,6 +329,69 @@ def register_routes(app: FastAPI, rag: RAGClient) -> None:
 
         return result
 
+    @app.post("/admin/eval/ragas/tenant")
+    @app.get("/admin/eval/ragas/tenant")
+    def run_ragas_eval_for_tenant(
+        tenant_id: str,
+        benchmark: str = "tenant_docs",
+        top_k: int | None = None,
+        sample_size: int | None = None,
+    ):
+        """Run RAGAS against documents already ingested for a tenant.
+
+        This is useful for business datasets imported through /api/file-import/*
+        where there is no public benchmark qrels file. Each selected document is
+        treated as the reference document for one generated question.
+        """
+        docs_result = rag.meta_store.list_docs(
+            tenant_id=tenant_id,
+            page=1,
+            page_size=max(sample_size or rag.settings.ragas.sample_size, 1),
+        )
+        docs = docs_result.get("docs", [])
+        if not docs:
+            raise HTTPException(status_code=404, detail=f"No documents found for tenant_id={tenant_id}")
+
+        corpus: dict[str, str] = {}
+        samples: list[GoldenSample] = []
+        for i, doc in enumerate(docs, start=1):
+            doc_id = doc["doc_id"]
+            chunks = rag.meta_store.list_chunks(doc_id)
+            reference = "\n".join(c.get("content") or "" for c in chunks[:5])
+            if not reference.strip():
+                continue
+            title = doc.get("doc_name") or doc.get("source") or doc_id
+            corpus[doc_id] = reference
+            samples.append(GoldenSample(
+                query_id=f"tenant_{i:04d}",
+                query=f"Summarize the key analysis requirements in {title}.",
+                positive_doc_ids=[doc_id],
+            ))
+
+        if not samples:
+            raise HTTPException(status_code=400, detail=f"No usable chunks found for tenant_id={tenant_id}")
+
+        runner = RagasEvalRunner(
+            rag=rag,
+            samples=samples,
+            corpus=corpus,
+            tenant_id=tenant_id,
+            config=rag.settings.ragas,
+            top_k=top_k,
+            sample_size=sample_size,
+        )
+        try:
+            result = runner.run()
+        except RagasEvalError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        result["benchmark"] = benchmark
+        result["tenant_id"] = tenant_id
+        result["eval_type"] = "ragas"
+
+        eval_id = rag.meta_store.save_ragas_eval_result(benchmark, tenant_id, result)
+        result["id"] = eval_id
+        return result
+
     @app.get("/admin/eval/ragas/history")
     def list_ragas_eval_history(benchmark: str | None = None, limit: int = 20):
         """列出 RAGAS 评估历史记录。"""

@@ -45,6 +45,8 @@ retrieval:
   mmr_lambda: 0.5
   use_mmr: false
   candidate_multiplier: 4
+  min_candidate_k: 40
+  max_per_doc: 0
 
 ragas:
   enabled: false

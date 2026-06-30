@@ -117,3 +117,15 @@ def test_rrf_k_parameter():
     bm.upsert(chunks)
     results = retriever.retrieve(Query(query="RAG", tenant_id="t1", top_k=2))
     assert len(results) == 2
+
+
+def test_small_top_k_still_uses_min_candidate_pool():
+    retriever, vs, bm, emb = _build_retriever()
+    chunks = [_chunk(i, f"RAG 检索 章节 {i}") for i in range(1, 6)]
+    vs.upsert(chunks, emb.embed([c.content for c in chunks]))
+    bm.upsert(chunks)
+
+    retriever.retrieve(Query(query="RAG", tenant_id="t1", top_k=2))
+
+    dense_step = next(s for s in retriever.last_trace.steps if s.step == "dense_search")
+    assert dense_step.params["top_k"] == retriever.min_candidate_k

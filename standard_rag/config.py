@@ -9,7 +9,7 @@ import io
 from typing import Any, Optional
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,7 +23,7 @@ class EmbedderConfig(BaseModel):
     dim: int = 128                       # 仅 hashing 用
     device: str = "cpu"                  # cpu | cuda
     base_url: str | None = None
-    api_key: str | None = None
+    api_key: SecretStr | None = None
 
 
 class VectorStoreConfig(BaseModel):
@@ -63,6 +63,8 @@ class RetrievalConfig(BaseModel):
     mmr_lambda: float = 0.5
     use_mmr: bool = False             # 默认关闭 MMR（太慢）
     candidate_multiplier: int = 4
+    min_candidate_k: int = 40
+    max_per_doc: int = 0
 
     @field_validator("mmr_lambda")
     @classmethod
@@ -88,6 +90,7 @@ class RagasConfig(BaseModel):
     judge_model: str | None = None
     judge_base_url: str | None = None
     judge_api_key: str | None = None
+    judge_embedding_model: str | None = None
 
 
 class IngestConfig(BaseModel):
@@ -165,7 +168,10 @@ class Settings(BaseSettings):
     # 允许 Settings(mmr_lambda=...) 透传到嵌套
     def __init__(self, **data: Any) -> None:
         # 把扁平 key 透传到 retrieval
-        flat_to_retrieval = {"top_k", "rrf_k", "mmr_lambda", "use_mmr", "candidate_multiplier"}
+        flat_to_retrieval = {
+            "top_k", "rrf_k", "mmr_lambda", "use_mmr",
+            "candidate_multiplier", "min_candidate_k", "max_per_doc",
+        }
         retrieval = dict(data.get("retrieval") or {})
         for k in list(data):
             if k in flat_to_retrieval:

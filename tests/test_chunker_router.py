@@ -73,3 +73,29 @@ def test_structural_records_section_path():
     assert len(chunks) >= 1
     sections = [c.section for c in chunks if c.section]
     assert any("Overview" in (s or "") or "Architecture" in (s or "") for s in sections)
+
+
+def test_structural_splits_numbered_headings_without_markdown_marker():
+    r = ChunkerRouter(chunk_size=800, overlap=100)
+    doc = Document(
+        doc_id="d",
+        source="manual.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content=(
+            "# 3 前处理及网格\n"
+            "## 3.1 计算模型前处理\n"
+            "几何清理\n"
+            "3.2 面网格\n"
+            "面网格划分和检查\n"
+            "## 3.3 体网格生成\n"
+            "体网格划分"
+        ),
+        tenant_id="t",
+    )
+
+    chunks = r.chunk(doc)
+    sections = [c.section for c in chunks]
+
+    assert "3 前处理及网格 / 3.1 计算模型前处理" in sections
+    assert "3 前处理及网格 / 3.2 面网格" in sections
+    assert "3 前处理及网格 / 3.3 体网格生成" in sections

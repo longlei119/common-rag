@@ -1,0 +1,48 @@
+name: common-rag-ragas
+
+services:
+  mysql-ragas:
+    image: docker.m.daocloud.io/library/mysql:8.0
+    container_name: common-rag-mysql-ragas
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: standard_rag
+    ports:
+      - "3317:3306"
+    volumes:
+      - mysql_ragas_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  app-ragas:
+    build:
+      context: .
+      dockerfile: Dockerfile.ragas
+    container_name: common-rag-app-ragas
+    depends_on:
+      mysql-ragas:
+        condition: service_healthy
+    environment:
+      STDRAG_DATABASE__HOST: mysql-ragas
+      STDRAG_DATABASE__PORT: "3306"
+      STDRAG_DATABASE__USER: root
+      STDRAG_DATABASE__PASSWORD: root
+      STDRAG_DATABASE__DATABASE: standard_rag
+      STDRAG_EMBEDDER__PROVIDER: hashing
+      STDRAG_EMBEDDER__DIM: "64"
+      STDRAG_VECTOR_STORE__PROVIDER: inmemory
+      STDRAG_LLM__PROVIDER: stub
+      STDRAG_INGEST__UPLOAD_DIR: /app/uploads
+      STDRAG_CONFIG_PATH: /app/configs/ragas-docker.yaml
+    ports:
+      - "8011:8001"
+    volumes:
+      - ragas_uploads:/app/uploads
+      - D:/data:/app/data:ro
+
+volumes:
+  mysql_ragas_data:
+  ragas_uploads:

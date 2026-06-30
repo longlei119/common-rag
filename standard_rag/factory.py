@@ -141,8 +141,10 @@ def build_retriever(
         use_rrf=s.retrieval.use_rrf,
         mmr_lambda=s.retrieval.mmr_lambda,
         candidate_multiplier=s.retrieval.candidate_multiplier,
+        min_candidate_k=s.retrieval.min_candidate_k,
         use_mmr=s.retrieval.use_mmr,
         reranker=build_reranker_from_config(s),
+        max_per_doc=s.retrieval.max_per_doc,
         cache=cache,
         incremental=incremental,
     )

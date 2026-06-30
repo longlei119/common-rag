@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 from typing import Any
 
@@ -412,7 +413,8 @@ class MySQLMetaStore:
         cursor = conn.cursor()
         eval_type = report.get("eval_type", "retrieval")
         tenant_id = report.get("tenant_id")
-        metrics_json = json.dumps(report.get("metrics", {}), ensure_ascii=False)
+        metrics = report.get("metrics", {}) or {}
+        metrics_json = json.dumps(metrics, ensure_ascii=False)
 
         cursor.execute(
             """
@@ -432,10 +434,10 @@ class MySQLMetaStore:
                 report.get("mrr_at_10", 0),
                 report.get("latency_p50_ms", 0),
                 report.get("latency_p95_ms", 0),
-                report.get("faithfulness", 0),
-                report.get("answer_relevancy", 0),
-                report.get("context_precision", 0),
-                report.get("context_recall", 0),
+                report.get("faithfulness", metrics.get("faithfulness", 0)),
+                report.get("answer_relevancy", metrics.get("answer_relevancy", 0)),
+                report.get("context_precision", metrics.get("context_precision", 0)),
+                report.get("context_recall", metrics.get("context_recall", 0)),
                 metrics_json,
                 json.dumps(report.get("per_sample", []), ensure_ascii=False),
             ),
@@ -679,7 +681,7 @@ def _row_to_chunk(row: dict) -> dict[str, Any]:
 
 
 def _row_to_eval(row: dict) -> dict[str, Any]:
-    return {
+    return _json_safe({
         "id": row["id"],
         "eval_type": row.get("eval_type", "retrieval"),
         "benchmark": row["benchmark"],
@@ -698,11 +700,11 @@ def _row_to_eval(row: dict) -> dict[str, Any]:
         "metrics": json.loads(row.get("metrics") or "{}"),
         "per_sample": json.loads(row.get("per_sample") or "[]"),
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
-    }
+    })
 
 
 def _row_to_eval_summary(row: dict) -> dict[str, Any]:
-    return {
+    return _json_safe({
         "id": row["id"],
         "eval_type": row.get("eval_type", "retrieval"),
         "benchmark": row["benchmark"],
@@ -719,4 +721,14 @@ def _row_to_eval_summary(row: dict) -> dict[str, Any]:
         "context_precision": row.get("context_precision", 0),
         "context_recall": row.get("context_recall", 0),
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
-    }
+    })
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value

@@ -12,6 +12,19 @@ from standard_rag.core.types import Chunk, Document
 from standard_rag.chunkers.recursive import RecursiveChunker, _estimate_tokens
 
 _MD_HEADER = re.compile(r"^(#{1,6})\s+(.*)$", re.MULTILINE)
+_NUMBERED_HEADER = re.compile(
+    r"^[ \t]*(\d+(?:\.\d+){0,5})[\.、]?[ \t]+([^\n|]{1,80})[ \t]*$",
+    re.MULTILINE,
+)
+
+
+def _looks_like_numbered_header(title: str) -> bool:
+    stripped = title.strip()
+    if not stripped:
+        return False
+    if re.search(r"[。；;:：,，]$", stripped):
+        return False
+    return bool(re.search(r"[\u4e00-\u9fffA-Za-z]", stripped))
 
 
 class StructuralChunker(Chunker):
@@ -52,26 +65,44 @@ class StructuralChunker(Chunker):
 
     def _split_by_headers(self, text: str) -> list[tuple[str, str]]:
         """返回 [(section_path, body), ...]。"""
-        matches = list(_MD_HEADER.finditer(text))
+        matches = self._find_headers(text)
         if not matches:
             return [("", text)]
         sections: list[tuple[str, str]] = []
         # 头部（首个标题前的内容）
-        if matches[0].start() > 0:
-            head = text[:matches[0].start()].strip()
+        if matches[0][0] > 0:
+            head = text[:matches[0][0]].strip()
             if head:
                 sections.append(("", head))
         stack: list[tuple[int, str]] = []   # [(level, title)]
-        for i, m in enumerate(matches):
-            level = len(m.group(1))
-            title = m.group(2).strip()
+        for i, (_match_start, match_end, level, title) in enumerate(matches):
             # 维护层级栈
             while stack and stack[-1][0] >= level:
                 stack.pop()
             stack.append((level, title))
             path = " / ".join(t for _, t in stack)
-            start = m.end()
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            start = match_end
+            end = matches[i + 1][0] if i + 1 < len(matches) else len(text)
             body = text[start:end].strip()
             sections.append((path, body))
         return sections
+
+    def _find_headers(self, text: str) -> list[tuple[int, int, int, str]]:
+        headers: list[tuple[int, int, int, str]] = []
+        md_spans: list[tuple[int, int]] = []
+        for m in _MD_HEADER.finditer(text):
+            md_spans.append((m.start(), m.end()))
+            headers.append((m.start(), m.end(), len(m.group(1)), m.group(2).strip()))
+
+        for m in _NUMBERED_HEADER.finditer(text):
+            if any(start <= m.start() < end for start, end in md_spans):
+                continue
+            title_tail = m.group(2).strip()
+            if not _looks_like_numbered_header(title_tail):
+                continue
+            number = m.group(1).rstrip(".")
+            level = min(number.count(".") + 1, 6)
+            headers.append((m.start(), m.end(), level, f"{number} {title_tail}"))
+
+        headers.sort(key=lambda item: item[0])
+        return headers

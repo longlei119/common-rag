@@ -1,0 +1,70 @@
+# Isolated Docker config for RAGAS/browser verification.
+
+tenant:
+  default: default
+
+database:
+  provider: mysql
+  host: mysql-ragas
+  port: 3306
+  user: root
+  password: root
+  database: standard_rag
+
+embedder:
+  provider: hashing
+  dim: 64
+  device: cpu
+
+vector_store:
+  provider: inmemory
+
+keyword_store:
+  provider: bm25
+  k1: 1.5
+  b: 0.75
+
+reranker:
+  provider: null
+  top_k: 20
+
+llm:
+  provider: stub
+
+retrieval:
+  top_k: 10
+  rrf_k: 60
+  mmr_lambda: 0.5
+  use_mmr: false
+  candidate_multiplier: 4
+
+ragas:
+  enabled: false
+  metrics:
+    - faithfulness
+    - answer_relevancy
+    - context_precision
+    - context_recall
+  sample_size: 5
+  top_k: 5
+  reference_max_chars: 4000
+  context_max_chars: 2000
+  judge_provider: inherit_llm
+  judge_model: null
+  judge_base_url: null
+  judge_api_key: null
+  judge_embedding_model: null
+
+ingest:
+  chunk_size: 512
+  chunk_overlap: 64
+  upload_dir: /app/uploads
+
+agent:
+  enabled: false
+  max_steps: 5
+  conf_thresh: 0.8
+
+cache:
+  provider: null
+  similarity_threshold: 0.95

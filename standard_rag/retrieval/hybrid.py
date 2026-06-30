@@ -91,9 +91,10 @@ class HybridRetriever(Retriever):
         use_rrf: bool = True,
         mmr_lambda: float = 0.5,
         candidate_multiplier: int = 4,
+        min_candidate_k: int = 40,
         use_mmr: bool = False,
         reranker: Reranker | None = None,
-        max_per_doc: int = 3,
+        max_per_doc: int = 0,
         cache: "SemanticCache | None" = None,
         incremental: "IncrementalManager | None" = None,
     ) -> None:
@@ -104,6 +105,7 @@ class HybridRetriever(Retriever):
         self.use_rrf = use_rrf
         self.mmr_lambda = mmr_lambda
         self.candidate_multiplier = candidate_multiplier
+        self.min_candidate_k = min_candidate_k
         self.use_mmr = use_mmr
         self.reranker = reranker
         self.max_per_doc = max_per_doc
@@ -174,7 +176,7 @@ class HybridRetriever(Retriever):
 
         q = query.query.strip()
         filters = build_filters(query)
-        candidate_k = query.top_k * self.candidate_multiplier
+        candidate_k = max(query.top_k * self.candidate_multiplier, self.min_candidate_k)
 
         # ① Embedding
         emb_start = _time.perf_counter()
@@ -299,7 +301,10 @@ class HybridRetriever(Retriever):
 
         # ⑥ 同源限流
         before_limit = len(top_chunks)
-        top_chunks = apply_same_doc_limit(top_chunks, max_per_doc=self.max_per_doc)
+        if self.max_per_doc > 0 and not use_mmr:
+            top_chunks = apply_same_doc_limit(candidates, max_per_doc=self.max_per_doc)[:query.top_k]
+        elif self.max_per_doc > 0:
+            top_chunks = apply_same_doc_limit(top_chunks, max_per_doc=self.max_per_doc)
         if before_limit != len(top_chunks):
             trace_steps.append(TraceStep(
                 step="same_doc_limit",
@@ -317,9 +322,9 @@ class HybridRetriever(Retriever):
             cache_hit=False,
         )
 
-        # 最终 score：优先用 rerank score，其次用 dense score（原始相似度），RRF 只用于排序
+        # 最终 score：优先用 rerank score，其次用 RRF/metadata 融合分数。
         final_score = (lambda c: rerank_scores.get(c.chunk_id, 0.0)) if reranker_active \
-            else (lambda c: dense_scores.get(c.chunk_id, 0.0))
+            else (lambda c: fused.get(c.chunk_id, dense_scores.get(c.chunk_id, 0.0)))
         return [
             RetrievalResult(
                 chunk=c,

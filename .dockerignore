@@ -70,7 +70,6 @@ meta.db.bak
 # Config overrides (use docker.yaml)
 config.yaml
 configs/mysql.yaml
-configs/default.yaml
 
 # Data files
 data/

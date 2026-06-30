@@ -224,6 +224,9 @@ def test_static_index_html_exists():
     assert "function docFileUrl" in html
     assert "function importFileUrl" in html
     assert "target=\"_blank\" rel=\"noopener\"" in html
+    assert 'id="ragas-judge-provider"' in html
+    assert 'id="ragas-judge-embedding-model"' in html
+    assert "payload.ragas" in html
 
 
 def test_routes_and_admin_modules_importable():

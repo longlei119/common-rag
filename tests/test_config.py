@@ -25,6 +25,8 @@ def test_settings_from_yaml():
       rrf_k: 60
       mmr_lambda: 0.5
       use_mmr: true
+      min_candidate_k: 25
+      max_per_doc: 2
     ingest:
       chunk_size: 256
       chunk_overlap: 32
@@ -36,6 +38,8 @@ def test_settings_from_yaml():
     assert s.vector_store.provider == "inmemory"
     assert s.keyword_store.k1 == 1.5
     assert s.retrieval.top_k == 5
+    assert s.retrieval.min_candidate_k == 25
+    assert s.retrieval.max_per_doc == 2
     assert s.ingest.chunk_size == 256
 
 
@@ -45,6 +49,8 @@ def test_settings_defaults():
     assert s.vector_store.provider == "inmemory"
     assert s.keyword_store.provider == "bm25"
     assert s.retrieval.top_k == 10
+    assert s.retrieval.min_candidate_k == 40
+    assert s.retrieval.max_per_doc == 0
     assert s.ingest.chunk_size == 512
 
 

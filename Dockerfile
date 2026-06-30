@@ -34,8 +34,14 @@ RUN pip install --no-cache-dir \
     beautifulsoup4 \
     sentence-transformers \
     openai \
+    "ragas>=0.2,<0.3" \
+    datasets \
+    "langchain<0.4" \
+    "langchain-core<0.4" \
+    "langchain-community<0.4" \
+    "langchain-openai<0.4" \
     fastapi \
-    uvicorn \
+    "uvicorn<0.48" \
     pymilvus \
     python-multipart
 
@@ -60,4 +66,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
 ENV STDRAG_CONFIG_PATH=/app/configs/docker.yaml
 
 # Start server
-CMD ["python", "-c", "from standard_rag.config import Settings; from standard_rag.server.app import create_app; import uvicorn; s=Settings.from_yaml_file('/app/configs/docker.yaml'); app=create_app(settings=s); uvicorn.run(app, host='0.0.0.0', port=8001)"]
+CMD ["python", "-c", "import os; from standard_rag.config import Settings; from standard_rag.server.app import create_app; import uvicorn; s=Settings.from_yaml_file(os.environ.get('STDRAG_CONFIG_PATH', '/app/configs/docker.yaml')); app=create_app(settings=s); uvicorn.run(app, host='0.0.0.0', port=8001)"]

@@ -23,7 +23,9 @@ def build_context(results: list[RetrievalResult], max_chunks: int = 5) -> str:
     parts: list[str] = []
     for i, r in enumerate(results[:max_chunks], start=1):
         src = r.chunk.meta.get("source", r.chunk.doc_id)
-        parts.append(f"[{i}] (来源: {src}) {r.chunk.content}")
+        section = (r.chunk.section or "").strip()
+        section_text = f", section: {section}" if section else ""
+        parts.append(f"[{i}] (source: {src}{section_text}) {r.chunk.content}")
     return "\n\n".join(parts) if parts else "(无相关上下文)"
 
 

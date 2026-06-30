@@ -1,0 +1,49 @@
+FROM docker.m.daocloud.io/library/python:3.12-slim
+
+WORKDIR /app
+
+RUN sed -i 's|http://deb.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+    && sed -i 's|http://security.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    gcc \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip config set global.timeout 600 \
+    && pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/ \
+    && pip config set install.trusted-host mirrors.aliyun.com
+
+RUN pip install --no-cache-dir \
+    pydantic \
+    pydantic-settings \
+    pyyaml \
+    pymysql \
+    fastapi \
+    "uvicorn<0.48" \
+    python-multipart \
+    python-docx \
+    openpyxl \
+    python-pptx \
+    beautifulsoup4 \
+    "ragas>=0.2,<0.3" \
+    datasets \
+    "langchain<0.4" \
+    "langchain-core<0.4" \
+    "langchain-community<0.4" \
+    "langchain-openai<0.4"
+
+COPY standard_rag/ ./standard_rag/
+COPY configs/ ./configs/
+
+RUN mkdir -p uploads
+
+EXPOSE 8001
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8001/ || exit 1
+
+ENV STDRAG_CONFIG_PATH=/app/configs/ragas-docker.yaml
+
+CMD ["python", "-c", "import os; from standard_rag.config import Settings; from standard_rag.server.app import create_app; import uvicorn; s=Settings.from_yaml_file(os.environ.get('STDRAG_CONFIG_PATH', '/app/configs/ragas-docker.yaml')); app=create_app(settings=s); uvicorn.run(app, host='0.0.0.0', port=8001)"]

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import time
+from copy import deepcopy
 from dataclasses import dataclass
+from math import isfinite
 from statistics import median
 from typing import Any, Callable
 
@@ -11,6 +13,13 @@ from standard_rag.config import RagasConfig
 from standard_rag.core.types import Query, RetrievalResult
 from standard_rag.evaluate.dataset import GoldenSample
 from standard_rag.sdk import RAGClient
+
+# Exposed for tests and patched in offline unit tests. Keep these imports lazy:
+# importing ragas at server startup applies nest_asyncio globally and can break
+# uvicorn startup on newer Python/uvicorn combinations.
+Dataset = None  # type: ignore
+evaluate = None  # type: ignore
+
 
 RagasEvaluator = Callable[[list[dict[str, Any]], list[str], RagasConfig, RAGClient], dict[str, Any]]
 
@@ -57,11 +66,12 @@ class RagasEvalRunner:
                 "answer": answer,
                 "contexts": contexts,
                 "ground_truth": reference,
+                # Ragas 0.2+ canonical field names.
                 "user_input": sample.query,
                 "response": answer,
                 "retrieved_contexts": contexts,
                 "reference": reference,
-                "hit_doc_ids": [r.chunk.doc_id for r in results[:top_k]],
+                "hit_doc_ids": [r.chunk.doc_id for r in results[:top_k] if r.chunk],
                 "latency_ms": round(latency_ms, 2),
             })
 
@@ -83,7 +93,7 @@ class RagasEvalRunner:
 
     def _answer(self, query: Query, results: list[RetrievalResult]) -> str:
         if self.rag.answerer is None:
-            raise RagasEvalError("Ragas 评估需要先配置 LLM，用于生成待评估答案。")
+            raise RagasEvalError("Ragas evaluation requires an LLM/answerer to generate answers.")
         answer = self.rag.answerer.answer(query, results)
         return answer or ""
 
@@ -109,19 +119,70 @@ def evaluate_with_ragas(
 ) -> dict[str, Any]:
     if not rows:
         return {"metrics": {}, "per_sample": []}
-    try:
-        from datasets import Dataset
-        from ragas import evaluate
-    except ImportError as e:
-        raise RagasEvalError(
-            "未安装 Ragas 依赖；请安装 ragas、datasets、langchain-openai，或重建 Docker 镜像。"
-        ) from e
 
+    dataset_cls, evaluator = _load_ragas_runtime()
     metrics = _load_metrics(metric_names)
     llm = _build_ragas_llm(config, rag)
-    dataset = Dataset.from_list(rows)
-    result = evaluate(dataset, metrics=metrics, llm=llm, raise_exceptions=False)
-    return _normalize_result(result, rows, metric_names)
+    embeddings = _build_ragas_embeddings(config, rag) if _metrics_need_embeddings(metric_names) else None
+    dataset = dataset_cls.from_list(rows)
+
+    kwargs: dict[str, Any] = {
+        "metrics": metrics,
+        "llm": llm,
+        "raise_exceptions": False,
+    }
+    if embeddings is not None:
+        kwargs["embeddings"] = embeddings
+    result = evaluator(dataset, **kwargs)
+    normalized = _normalize_result(result, rows, metric_names)
+    if metric_names and not normalized["metrics"]:
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["raise_exceptions"] = True
+        try:
+            result = evaluator(dataset, **retry_kwargs)
+            normalized = _normalize_result(result, rows, metric_names)
+        except Exception as e:
+            raise RagasEvalError(
+                "Ragas evaluation did not produce finite metric scores. "
+                "Check judge LLM credentials, model name, and API compatibility."
+            ) from e
+    if metric_names and not normalized["metrics"]:
+        raise RagasEvalError(
+            "Ragas evaluation did not produce finite metric scores. "
+            "Check judge LLM credentials, model name, and API compatibility."
+        )
+    return normalized
+
+
+def _load_ragas_runtime():
+    global Dataset, evaluate
+
+    if Dataset is None:
+        try:
+            from datasets import Dataset as _Dataset  # type: ignore
+        except ImportError as e:
+            raise RagasEvalError(
+                "Ragas dependencies are not installed. Install standard-rag[ragas] "
+                "or rebuild the RAGAS Docker image."
+            ) from e
+        Dataset = _Dataset  # type: ignore
+
+    if evaluate is None:
+        try:
+            from ragas import evaluate as _evaluate  # type: ignore
+        except ImportError as e:
+            raise RagasEvalError(
+                "Ragas dependencies are not installed. Install standard-rag[ragas] "
+                "or rebuild the RAGAS Docker image."
+            ) from e
+        evaluate = _evaluate  # type: ignore
+
+    if Dataset is None or evaluate is None:
+        raise RagasEvalError(
+            "Ragas dependencies are not installed. Install standard-rag[ragas] "
+            "or rebuild the RAGAS Docker image."
+        )
+    return Dataset, evaluate
 
 
 def _load_metrics(metric_names: list[str]):
@@ -133,7 +194,7 @@ def _load_metrics(metric_names: list[str]):
             faithfulness,
         )
     except ImportError as e:
-        raise RagasEvalError("当前 Ragas 版本不包含所需默认指标。") from e
+        raise RagasEvalError("Ragas metrics are unavailable. Install standard-rag[ragas].") from e
 
     available = {
         "faithfulness": faithfulness,
@@ -143,11 +204,15 @@ def _load_metrics(metric_names: list[str]):
     }
     unknown = [m for m in metric_names if m not in available]
     if unknown:
-        raise RagasEvalError(f"未知 Ragas 指标: {', '.join(unknown)}")
-    return [available[m] for m in metric_names]
+        raise RagasEvalError(f"Unknown Ragas metric(s): {', '.join(unknown)}")
+    return [deepcopy(available[m]) for m in metric_names]
 
 
-def _build_ragas_llm(config: RagasConfig, rag: RAGClient):
+def _metrics_need_embeddings(metric_names: list[str]) -> bool:
+    return any(name in {"answer_relevancy"} for name in metric_names)
+
+
+def _resolve_judge_config(config: RagasConfig, rag: RAGClient) -> tuple[str | None, str | None, str | None, str | None]:
     provider = config.judge_provider
     model = config.judge_model
     base_url = config.judge_base_url
@@ -158,17 +223,23 @@ def _build_ragas_llm(config: RagasConfig, rag: RAGClient):
         model = model or rag.settings.llm.model
         base_url = base_url or rag.settings.llm.base_url
         api_key = api_key or rag.settings.llm.api_key
+    return provider, model, base_url, api_key
 
+
+def _build_ragas_llm(config: RagasConfig, rag: RAGClient):
+    provider, model, base_url, api_key = _resolve_judge_config(config, rag)
     if provider in {"", "stub", None}:
-        raise RagasEvalError("Ragas 评估需要真实 judge LLM；请在配置管理中设置 Ragas Judge 或 LLM。")
+        raise RagasEvalError(
+            "Ragas evaluation requires a real judge LLM. Configure RAGAS judge settings or the app LLM."
+        )
     if not api_key:
-        raise RagasEvalError("Ragas judge LLM 缺少 API Key。")
+        raise RagasEvalError("Ragas judge LLM is missing an API Key.")
 
     try:
         from langchain_openai import ChatOpenAI
         from ragas.llms import LangchainLLMWrapper
     except ImportError as e:
-        raise RagasEvalError("未安装 langchain-openai 或 Ragas LLM wrapper。") from e
+        raise RagasEvalError("langchain-openai and ragas LLM wrappers are required.") from e
 
     llm = ChatOpenAI(
         model=model or "gpt-4o-mini",
@@ -179,26 +250,51 @@ def _build_ragas_llm(config: RagasConfig, rag: RAGClient):
     return LangchainLLMWrapper(llm)
 
 
+def _build_ragas_embeddings(config: RagasConfig, rag: RAGClient):
+    _, _, base_url, api_key = _resolve_judge_config(config, rag)
+    if not api_key:
+        return None
+
+    model = config.judge_embedding_model or "text-embedding-3-small"
+    try:
+        from langchain_openai import OpenAIEmbeddings
+        from ragas.embeddings import LangchainEmbeddingsWrapper
+    except ImportError:
+        return None
+
+    embeddings = OpenAIEmbeddings(
+        model=model,
+        api_key=api_key,
+        base_url=base_url or "https://api.openai.com/v1",
+    )
+    return LangchainEmbeddingsWrapper(embeddings)
+
+
 def _normalize_result(result, rows: list[dict[str, Any]], metric_names: list[str]) -> dict[str, Any]:
     metrics: dict[str, float] = {}
     for name in metric_names:
         try:
-            metrics[name] = round(float(result[name]), 4)
+            value = float(result[name])
+            if isfinite(value):
+                metrics[name] = round(value, 4)
         except Exception:
             continue
 
-    per_sample = []
     try:
         records = result.to_pandas().to_dict(orient="records")
     except Exception:
         records = []
+
+    per_sample = []
     for row, score_row in zip(rows, records or [{} for _ in rows]):
         sample_scores = {}
         for name in metric_names:
             value = score_row.get(name)
             if value is not None:
                 try:
-                    sample_scores[name] = round(float(value), 4)
+                    value_float = float(value)
+                    if isfinite(value_float):
+                        sample_scores[name] = round(value_float, 4)
                 except (TypeError, ValueError):
                     pass
         per_sample.append({
