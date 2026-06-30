@@ -32,28 +32,37 @@ class DuReader5kBenchmark(BeirAdapter):
         """
         # queries 从原 dureader 缓存读取
         cache_dir = Path.home() / ".cache" / "standard-rag" / "benchmarks" / "dureader"
+        queries_path = cache_dir / "queries.jsonl"
+        if not queries_path.exists():
+            raise NotImplementedError(
+                f"benchmark '{self.name}' requires DuReader queries at {queries_path}. "
+                "Run downloader.download_benchmark('dureader') or place the cached file manually."
+            )
         queries = {}
-        if (cache_dir / "queries.jsonl").exists():
-            import json
-            with open(cache_dir / "queries.jsonl", "r", encoding="utf-8") as f:
-                for line in f:
-                    item = json.loads(line)
-                    queries[item["_id"]] = item["text"]
+        import json
+        with open(queries_path, "r", encoding="utf-8") as f:
+            for line in f:
+                item = json.loads(line)
+                queries[item["_id"]] = item["text"]
 
         # qrels 从本地筛选后的文件读取
         qrels = {}
         qrels_path = Path(self.local_dir) / "qrels.tsv"
-        if qrels_path.exists():
-            with open(qrels_path, "r", encoding="utf-8") as f:
-                next(f)  # skip header
-                for line in f:
-                    parts = line.strip().split("\t")
-                    if len(parts) >= 3:
-                        qid, doc_id, score = parts[0], parts[1], int(parts[2])
-                        if score > 0:
-                            if qid not in qrels:
-                                qrels[qid] = []
-                            qrels[qid].append(doc_id)
+        if not qrels_path.exists():
+            raise NotImplementedError(
+                f"benchmark '{self.name}' requires qrels at {qrels_path}. "
+                "Create data/dureader_5k/qrels.tsv before running retrieval evaluation."
+            )
+        with open(qrels_path, "r", encoding="utf-8") as f:
+            next(f)  # skip header
+            for line in f:
+                parts = line.strip().split("\t")
+                if len(parts) >= 3:
+                    qid, doc_id, score = parts[0], parts[1], int(parts[2])
+                    if score > 0:
+                        if qid not in qrels:
+                            qrels[qid] = []
+                        qrels[qid].append(doc_id)
 
         # corpus 为空（使用已灌入的向量数据）
         corpus = {}

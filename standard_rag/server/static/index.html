@@ -144,9 +144,19 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
 .dd-ch-tag.parent-tag{background:var(--tag-ok-bg);color:var(--good)}
 .dd-ch-section{color:var(--muted)}
 .dd-ch-tokens{margin-left:auto}
-.dd-ch-body{font-size:12.5px;line-height:1.55;color:var(--text);white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:hidden}
-.dd-chunk.collapsed .dd-ch-body{max-height:0;margin:0}
+.dd-ch-body{font-size:12.5px;line-height:1.55;color:var(--text);white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:hidden;position:relative}
+.dd-ch-body.full{max-height:none}
 .dd-ch-expand{font-size:11px;color:var(--primary-2);cursor:pointer;margin-top:4px;display:inline-block}
+.dd-ch-expand:hover{text-decoration:underline}
+.dd-ch-more{position:absolute;bottom:0;right:0;left:0;height:40px;background:linear-gradient(transparent,var(--card));pointer-events:none}
+.dd-ch-body:not(.truncated) .dd-ch-more{display:none}
+.dd-ch-popup{position:fixed;inset:0;z-index:150;display:none;background:rgba(0,0,0,.7)}
+.dd-ch-popup.open{display:flex;align-items:center;justify-content:center;padding:40px}
+.dd-ch-popup-box{background:var(--bg-2);border-radius:12px;border:1px solid var(--border);max-width:800px;max-height:80vh;width:90vw;display:flex;flex-direction:column}
+.dd-ch-popup-head{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.dd-ch-popup-head h3{margin:0;font-size:14px;font-weight:600}
+.dd-ch-popup-body{padding:18px;overflow-y:auto;flex:1}
+.dd-ch-popup-content{font-size:13px;line-height:1.6;color:var(--text);white-space:pre-wrap;word-break:break-word}
 .dd-empty{color:var(--muted);font-size:13px;padding:30px 0;text-align:center}
 .empty{color:var(--muted);font-size:13px;padding:20px 0;text-align:center}
 </style>
@@ -228,7 +238,8 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
     <div class="card">
       <div class="card-head"><h3>向量库</h3></div>
       <div class="form-row"><label>Provider</label><select id="vs-provider"><option value="inmemory">InMemory（测试）</option><option value="chroma">Chroma</option><option value="milvus">Milvus</option></select><label>URI</label><input id="vs-uri" placeholder="http://127.0.0.1:19530"/></div>
-      <div class="form-row"><label>Collection 前缀</label><input id="vs-prefix" value="stdrag_"/></div>
+      <div class="form-row"><label>Collection 前缀</label><input id="vs-prefix" value="stdrag_"/><label>索引选择</label><select id="vs-collection"><option value="">使用前缀+租户</option></select></div>
+      <div class="form-row"><label class="hint" id="vs-collection-hint">当前可用索引：加载中...</label></div>
     </div>
     <div class="card">
       <div class="card-head"><h3>关键词检索</h3></div>
@@ -239,9 +250,10 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
       <div class="form-row"><label>Provider</label><select id="rr-provider"><option value="">不启用</option><option value="bge_reranker_v2_m3">bge-reranker-v2-m3（本地）</option><option value="cohere">Cohere rerank</option></select><label>Top-K 重排</label><input id="rr-top-k" type="number" value="20"/></div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>LLM</h3><span class="hint">默认 stub（开箱即用），生产改 openai_compat/vllm/ollama/doubao</span></div>
-      <div class="form-row"><label>Provider</label><select id="llm-provider"><option value="stub">stub（测试）</option><option value="openai_compat">OpenAI 兼容</option><option value="doubao">豆包（火山引擎）</option><option value="vllm">vLLM（本地）</option><option value="ollama">Ollama（本地）</option></select><label>模型</label><input id="llm-model" placeholder="如 qwen2.5-32b-instruct"/></div>
-      <div class="form-row"><label>Base URL</label><input id="llm-base-url" placeholder="http://127.0.0.1:8000/v1"/><label>API Key</label><input id="llm-api-key" type="password"/></div>
+      <div class="card-head"><h3>LLM 配置</h3><span class="hint">配置 OpenAI 兼容接口的 Base URL、API Key 和模型</span></div>
+      <div class="form-row"><label>Base URL</label><input id="llm-base-url" placeholder="http://127.0.0.1:8000/v1 或 https://api.openai.com/v1" style="flex:2"/><label>API Key</label><input id="llm-api-key" type="password" style="flex:1"/></div>
+      <div class="form-row"><label>模型</label><input id="llm-model" placeholder="如 qwen2.5-32b-instruct 或 gpt-4o-mini" style="flex:2"/><button class="btn primary" onclick="testLLMConnection()">测试连接</button></div>
+      <div id="llm-test-result" style="margin-top:12px;padding:10px;border-radius:6px;display:none"></div>
     </div>
     <div class="card">
       <div class="card-head"><h3>RAGAS Judge</h3><span class="hint">留空时继承 LLM；answer_relevancy 需要 embedding 模型</span></div>
@@ -651,6 +663,19 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   </div>
 </aside>
 
+<!-- Chunk 内容弹出框 -->
+<div class="dd-ch-popup" id="chunk-popup">
+  <div class="dd-ch-popup-box">
+    <header class="dd-ch-popup-head">
+      <h3 id="popup-title">Chunk 内容</h3>
+      <button class="btn ghost" onclick="closeChunkPopup()">关闭</button>
+    </header>
+    <div class="dd-ch-popup-body">
+      <div class="dd-ch-popup-content" id="popup-content"></div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -692,7 +717,7 @@ function route(){
   items.forEach(a => a.classList.toggle('active', a.dataset.page === hash));
   pages.forEach(p => p.classList.toggle('active', p.id === 'page-' + hash));
   if (hash === 'dashboard') loadDashboard();
-  if (hash === 'config') loadConfig();
+  if (hash === 'config') { loadConfig(); loadMilvusCollections(); }
   if (hash === 'ingest') refreshDocs();
   if (hash === 'file-import') refreshImportTasks();
   if (hash === 'retrieve') loadRuntimeDefaults();
@@ -756,16 +781,21 @@ async function loadConfig(){
   $('vs-provider').value = c.vector_store.provider;
   $('vs-uri').value = c.vector_store.uri || '';
   $('vs-prefix').value = c.vector_store.collection_prefix;
+  // 加载当前选中的 collection
+  const currentCollection = c.vector_store.collection_name || '';
+  if ($('vs-collection')) {
+    $('vs-collection').value = currentCollection;
+  }
   $('kw-provider').value = c.keyword_store.provider;
   $('kw-k1').value = c.keyword_store.k1;
   $('kw-b').value = c.keyword_store.b;
   $('rr-provider').value = c.reranker.provider || '';
   $('rr-top-k').value = c.reranker.top_k;
-  $('llm-provider').value = c.llm.provider || 'stub';
   $('llm-model').value = c.llm.model || '';
   $('llm-base-url').value = c.llm.base_url || '';
   $('llm-api-key').value = '';
   $('llm-api-key').placeholder = c.llm.api_key ? '(已保存)' : '';
+  $('llm-test-result').style.display = 'none';
   $('ragas-enabled').checked = !!(c.ragas && c.ragas.enabled);
   $('ragas-judge-provider').value = (c.ragas && c.ragas.judge_provider) || 'inherit_llm';
   $('ragas-judge-model').value = (c.ragas && c.ragas.judge_model) || '';
@@ -787,6 +817,96 @@ async function loadConfig(){
   const y = await fetch(API + '/admin/config.yaml');
   $('cfg-yaml').textContent = await y.text();
 }
+async function loadMilvusCollections(){
+  const select = $('vs-collection');
+  const hint = $('vs-collection-hint');
+  if (!select) return;
+
+  try {
+    const r = await fetch(API + '/admin/milvus/collections');
+    const data = await r.json();
+
+    if (data.error) {
+      hint.textContent = '错误: ' + data.error;
+      select.innerHTML = '<option value="">使用前缀+租户</option>';
+      return;
+    }
+
+    const collections = data.collections || [];
+    select.innerHTML = '<option value="">使用前缀+租户</option>';
+
+    collections.forEach(coll => {
+      const opt = document.createElement('option');
+      opt.value = coll.name;
+      opt.textContent = `${coll.name} (${coll.row_count} 条)`;
+      select.appendChild(opt);
+    });
+
+    hint.textContent = `当前可用索引: ${collections.length} 个`;
+  } catch (e) {
+    hint.textContent = '加载失败: ' + e.message;
+    select.innerHTML = '<option value="">使用前缀+租户</option>';
+  }
+}
+
+async function testLLMConnection(){
+  const baseUrl = $('llm-base-url').value.trim();
+  const apiKey = $('llm-api-key').value.trim();
+  const model = $('llm-model').value.trim();
+
+  if (!baseUrl || !model) {
+    toast('请填写 Base URL 和模型名称', 'bad');
+    return;
+  }
+
+  const resultDiv = $('llm-test-result');
+  resultDiv.style.display = 'block';
+  resultDiv.style.background = 'var(--card)';
+  resultDiv.style.border = '1px solid var(--border)';
+  resultDiv.innerHTML = '<span style="color:var(--muted)">测试中...</span>';
+
+  const startTime = Date.now();
+
+  try {
+    const response = await fetch(API + '/admin/llm/test', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        base_url: baseUrl,
+        api_key: apiKey || null,
+        model: model,
+      }),
+    });
+
+    const latency = Date.now() - startTime;
+    const result = await response.json();
+
+    if (response.ok && result.success) {
+      resultDiv.style.background = 'rgba(46,204,113,0.15)';
+      resultDiv.style.border = '1px solid var(--good)';
+      resultDiv.innerHTML = `
+        <div style="color:var(--good);font-weight:600;margin-bottom:6px">✓ 连接成功</div>
+        <div style="font-size:12px;color:var(--muted)">
+          <div>延迟: ${latency}ms</div>
+          <div>模型: ${result.model || model}</div>
+          ${result.response_preview ? `<div style="margin-top:6px;color:var(--text)">响应预览: ${result.response_preview}</div>` : ''}
+        </div>
+      `;
+      toast('LLM 连接测试成功', '');
+    } else {
+      throw new Error(result.detail || result.error || '连接失败');
+    }
+  } catch (e) {
+    resultDiv.style.background = 'rgba(231,76,60,0.15)';
+    resultDiv.style.border = '1px solid var(--bad)';
+    resultDiv.innerHTML = `
+      <div style="color:var(--bad);font-weight:600;margin-bottom:6px">✗ 连接失败</div>
+      <div style="font-size:12px;color:var(--muted)">${e.message}</div>
+    `;
+    toast('LLM 连接测试失败: ' + e.message, 'bad');
+  }
+}
+
 async function saveConfig(){
   const embApiKey = $('emb-api-key').value;
   const llmApiKey = $('llm-api-key').value;
@@ -799,10 +919,15 @@ async function saveConfig(){
       device: $('emb-device').value,
       base_url: $('emb-base-url').value || null,
     },
-    vector_store: { provider: $('vs-provider').value, uri: $('vs-uri').value || null, collection_prefix: $('vs-prefix').value },
+    vector_store: {
+      provider: $('vs-provider').value,
+      uri: $('vs-uri').value || null,
+      collection_prefix: $('vs-prefix').value,
+      collection_name: $('vs-collection').value || null,
+    },
     keyword_store: { provider: $('kw-provider').value, k1: +$('kw-k1').value, b: +$('kw-b').value },
     reranker: { provider: $('rr-provider').value || null, top_k: +$('rr-top-k').value },
-    llm: { provider: $('llm-provider').value, model: $('llm-model').value || null, base_url: $('llm-base-url').value || null },
+    llm: { provider: 'openai_compat', model: $('llm-model').value || null, base_url: $('llm-base-url').value || null },
     ragas: {
       enabled: $('ragas-enabled').checked,
       judge_provider: $('ragas-judge-provider').value || 'inherit_llm',
@@ -985,13 +1110,13 @@ async function refreshDocs() {
     // 获取分块策略
     const chunkingStrategy = d.chunking_strategy || (d.meta && d.meta.chunking_strategy) || '—';
     return `<tr>
-      <td><a class="link" href="${escAttr(fileHref)}" target="_blank" rel="noopener">${esc(fileName)}</a></td>
+      <td><a class="link" href="javascript:previewFile('${escAttr(d.doc_id)}', '${escAttr(d.mime||'')}', '${escAttr(fileName)}')">${esc(fileName)}</a></td>
       <td class="muted small" title="${escAttr(d.source||'')}">${esc((d.source||'').slice(0,40))}${(d.source||'').length>40?'...':''}</td>
       <td>${esc(fileType)}</td>
       <td>${esc(d.tenant_id)}</td>
       <td class="muted small">${esc(chunkingStrategy)}</td>
       <td>${updateTime}</td>
-      <td><a class="link" href="${escAttr(fileHref)}" target="_blank" rel="noopener">原文件</a> <button class="link" onclick="openDocDrawer('${escAttr(d.doc_id)}')">详情</button> <button class="link" onclick="deleteDoc('${escAttr(d.doc_id)}')">删除</button></td>
+      <td><button class="link" onclick="previewFile('${escAttr(d.doc_id)}', '${escAttr(d.mime||'')}', '${escAttr(fileName)}')">预览</button> <button class="link" onclick="openDocDrawer('${escAttr(d.doc_id)}')">详情</button> <button class="link" onclick="deleteDoc('${escAttr(d.doc_id)}')">删除</button></td>
     </tr>`;
   }).join('');
 }
@@ -1009,6 +1134,43 @@ async function deleteDoc(docId) {
   const r = await fetch(API + '/docs/' + encodeURIComponent(docId), { method: 'DELETE' });
   if (r.ok) { toast(`已删除 ${docId}`); refreshDocs(); }
   else { toast('删除失败: ' + (await r.text()), 'bad'); }
+}
+
+// ===== 文件预览 =====
+function previewFile(docId, mime, fileName) {
+  // 根据文件类型选择预览方式
+  const ext = fileName.split('.').pop().toLowerCase();
+
+  // Word 和 Excel 文档：使用服务端转换的 HTML 预览
+  if (ext === 'docx' || ext === 'xlsx' || mime.includes('wordprocessingml') || mime.includes('spreadsheetml')) {
+    const previewUrl = API + '/docs/' + encodeURIComponent(docId) + '/preview';
+    window.open(previewUrl, '_blank', 'width=900,height=700');
+  }
+  // PDF: 在新窗口中预览
+  else if (mime.includes('pdf') || ext === 'pdf') {
+    const fileHref = docFileUrl(docId);
+    window.open(fileHref, '_blank', 'width=800,height=600');
+  }
+  // 图片: 在新窗口中预览
+  else if (mime.includes('image')) {
+    const fileHref = docFileUrl(docId);
+    window.open(fileHref, '_blank', 'width=800,height=600');
+  }
+  // 文本: 在新窗口中预览
+  else if (mime.includes('text') || ext === 'txt' || ext === 'md') {
+    const fileHref = docFileUrl(docId);
+    window.open(fileHref, '_blank', 'width=800,height=600');
+  }
+  // 其他类型：提示不支持预览
+  else {
+    toast('该文件类型不支持在线预览', 'warn');
+    // 可选：下载文件
+    const fileHref = docFileUrl(docId);
+    const a = document.createElement('a');
+    a.href = fileHref;
+    a.download = fileName;
+    a.click();
+  }
 }
 
 // ===== 文档分块抽屉 =====
@@ -1033,6 +1195,17 @@ async function openDocDrawer(docId){
   renderChunks();
   $('doc-drawer').classList.add('open');
 }
+
+function openChunkPopup(chunk) {
+  $('popup-title').textContent = chunk.chunk_id + ' - ' + (chunk.section || '无章节');
+  $('popup-content').textContent = chunk.content || '';
+  $('chunk-popup').classList.add('open');
+}
+
+function closeChunkPopup() {
+  $('chunk-popup').classList.remove('open');
+}
+
 function renderChunks(){
   if (!currentDoc) return;
   let list = (currentDoc.chunks||[]).slice();
@@ -1058,14 +1231,20 @@ function renderChunks(){
       isParent ? '<span class="dd-ch-tag parent-tag">PARENT</span>' : '<span class="dd-ch-tag">CHILD</span>',
       c.is_table ? '<span class="dd-ch-tag" style="background:var(--tag-warn-bg);color:var(--warn)">TABLE</span>' : ''
     ].join('');
+    const content = c.content || '';
+    const isTruncated = content.length > 500 || ($('dd-content').checked && content.length > 1000);
     return `<div class="${cls.join(' ')}">
       <div class="dd-ch-head">
         <span class="dd-ch-id">${esc(c.chunk_id)}</span>${tags}
         <span class="dd-ch-section">${esc(c.section||'')}</span>
         <span class="dd-ch-tokens">${c.tokens||0} tok</span>
       </div>
-      <div class="dd-ch-body">${esc(c.content||'')}</div>
+      <div class="dd-ch-body ${isTruncated ? 'truncated' : ''}">
+        ${esc($('dd-content').checked ? content : content.slice(0, 200))}
+        <div class="dd-ch-more"></div>
+      </div>
       <span class="dd-ch-expand" data-toggle>${$('dd-content').checked?'收起':'展开'}</span>
+      ${isTruncated ? `<button class="btn link" style="font-size:11px;margin-left:8px" onclick="openChunkPopup(currentDoc.chunks.find(ch=>ch.chunk_id==='${escAttr(c.chunk_id)}'))">查看完整</button>` : ''}
     </div>`;
   }).join('');
   container.querySelectorAll('[data-toggle]').forEach(el => {
@@ -1079,6 +1258,14 @@ function renderChunks(){
 $('dd-filter').addEventListener('input', renderChunks);
 $('dd-sort').addEventListener('change', renderChunks);
 $('dd-parents').addEventListener('change', renderChunks);
+$('dd-content').addEventListener('change', renderChunks);
+
+// 点击弹出框外部关闭
+$('chunk-popup').addEventListener('click', (e) => {
+  if (e.target.id === 'chunk-popup') {
+    closeChunkPopup();
+  }
+});
 $('dd-content').addEventListener('change', renderChunks);
 document.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => $('doc-drawer').classList.remove('open')));
 

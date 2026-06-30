@@ -17,6 +17,7 @@ _EXT_MAP = {
     "txt": "text",
     "pdf": "pdf",
     "docx": "word",
+    "doc": "word_legacy",  # 旧版 Word 格式，暂不支持
     "xlsx": "excel",
     "pptx": "ppt",
 }
@@ -32,6 +33,13 @@ class LoaderRouter:
         self._code = CodeLoader()
 
     def select(self, source: str) -> Loader:
+        # 过滤 macOS 元数据文件（._ 开头的文件）
+        filename = os.path.basename(source)
+        if filename.startswith("._"):
+            # 返回一个会抛出错误的 loader，或返回空文档的 loader
+            # 这里我们返回 TextLoader，它会在加载时失败
+            raise ValueError(f"跳过 macOS 元数据文件: {filename}")
+
         ext = os.path.splitext(source)[1].lstrip(".").lower()
         kind = _EXT_MAP.get(ext, "text")
         # 代码文件优先识别
@@ -47,6 +55,10 @@ class LoaderRouter:
         if kind == "word":
             from standard_rag.loaders.office import WordLoader
             return WordLoader()
+        if kind == "word_legacy":
+            raise ValueError(
+                f"暂不支持旧版 Word 格式 (.doc)，请将文件转换为 .docx 格式: {os.path.basename(source)}"
+            )
         if kind == "excel":
             from standard_rag.loaders.office import ExcelLoader
             return ExcelLoader()

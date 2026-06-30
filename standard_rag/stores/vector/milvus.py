@@ -135,14 +135,19 @@ class MilvusVectorStore(VectorStore):
             return
         rows: list[dict[str, Any]] = []
         for c, v in zip(chunks, vectors):
+            content_bytes = (c.content or "").encode("utf-8")
+            if len(content_bytes) > 65000:
+                content = content_bytes[:65000].decode("utf-8", errors="ignore")
+            else:
+                content = c.content or ""
             rows.append({
                 "chunk_id": c.chunk_id,
                 "vector": v,
                 "doc_id": c.doc_id,
                 "tenant_id": c.tenant_id,
                 "kb_id": str(c.meta.get("kb_id", "default")),
-                "content": (c.content or "")[:65535],
-                "section": str(c.section or "")[:256],
+                "content": content,
+                "section": _truncate_str(c.section or "", max_bytes=256),
                 "meta": _jsonable(c.meta or {}),
             })
         self._client.upsert(collection_name=self.collection_name, data=rows)
@@ -258,3 +263,14 @@ def _jsonable(obj: Any) -> Any:
         return [_jsonable(x) for x in obj]
     # 非原生 JSON 类型 → str
     return str(obj)
+
+
+def _truncate_str(s: str, max_bytes: int = 256) -> str:
+    """截断字符串，确保字节长度不超过 max_bytes。"""
+    if not s:
+        return ""
+    encoded = s.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return s
+    # 截断并解码，忽略不完整的字符
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")

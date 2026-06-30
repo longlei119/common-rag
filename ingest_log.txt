@@ -1,0 +1,6 @@
+Loading data...
+Loaded 5000 documents
+Loading embedder (CPU mode)...
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights: 100%|¨€¨€¨€¨€¨€¨€¨€¨€¨€¨€| 71/71 [00:00<00:00, 7896.78it/s]
+D:\project\common-rag\standard_rag\embedders\local\bge_small_zh.py:28: FutureWarning: The `get_sentence_embedding_dimension` method has been renamed to `get_embedding_dimension`.
+  self._dim = self._model.get_sentence_embedding_dimension()

@@ -13,6 +13,7 @@ _LONG_DOC_THRESHOLD = 100_000
 _WORD_MIMES = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
+_PDF_MIME = "application/pdf"
 
 
 class ChunkerRouter:
@@ -35,6 +36,8 @@ class ChunkerRouter:
         ext = doc.source.rsplit(".", 1)[-1].lower() if "." in doc.source else ""
         if mime in _WORD_MIMES or ext == "docx":
             return self._structural
+        if mime == _PDF_MIME or ext == "pdf":
+            return self._structural
         if len(doc.content or "") > _LONG_DOC_THRESHOLD:
             return self._hierarchical
         if mime == "text/markdown" or ext in {"md", "markdown"}:
@@ -55,6 +58,13 @@ class ChunkerRouter:
         if mime in _WORD_MIMES or ext == "docx":
             return (
                 "结构感知（Word标题树）"
+                f",chunk_size={self.chunk_size}"
+                f",overlap={self.overlap}"
+                ",fallback=递归分块"
+            )
+        if mime == _PDF_MIME or ext == "pdf":
+            return (
+                "结构感知（标题树）"
                 f",chunk_size={self.chunk_size}"
                 f",overlap={self.overlap}"
                 ",fallback=递归分块"

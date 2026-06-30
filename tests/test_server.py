@@ -171,6 +171,40 @@ def test_admin_eval():
     assert len(d["per_sample"]) == 5
 
 
+def test_eval_helpers_use_dureader_5k_tenant_and_reject_empty_hits():
+    from fastapi import HTTPException
+    from standard_rag.server.routes import (
+        _default_eval_tenant,
+        _raise_if_no_eval_samples,
+        _raise_if_eval_returned_no_hits,
+    )
+
+    assert _default_eval_tenant("dureader_5k") == "dureader_5k"
+    assert _default_eval_tenant("mini") == "eval_mini"
+
+    class Rag:
+        vector_store = type("VS", (), {"collection_name": "dureader_5k"})()
+
+    with pytest.raises(HTTPException) as exc:
+        _raise_if_eval_returned_no_hits(
+            benchmark="dureader_5k",
+            tenant_id="dureader_5k",
+            result={"per_sample": [{"hit_doc_ids": []}]},
+            rag=Rag(),
+        )
+    assert exc.value.status_code == 400
+    assert "dureader_5k" in exc.value.detail
+
+    with pytest.raises(HTTPException) as exc:
+        _raise_if_no_eval_samples(
+            benchmark="dureader_5k",
+            queries={},
+            qrels={},
+        )
+    assert exc.value.status_code == 400
+    assert "queries=0" in exc.value.detail
+
+
 def test_upload_and_ingest(tmp_path):
     """/upload 接收文件后 /ingest 能灌库。"""
     s = Settings()

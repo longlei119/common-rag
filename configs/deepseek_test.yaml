@@ -1,0 +1,77 @@
+agent:
+  conf_thresh: 0.8
+  enabled: false
+  max_steps: 5
+cache:
+  provider: null
+  redis_db: 0
+  redis_host: localhost
+  redis_password: null
+  redis_port: 6379
+  similarity_threshold: 0.95
+database:
+  database: standard_rag
+  host: 127.0.0.1
+  password: root
+  port: 3306
+  provider: mysql
+  user: root
+embedder:
+  api_key: null
+  base_url: null
+  device: cpu
+  dim: 128
+  model: null
+  provider: hashing
+ingest:
+  chunk_overlap: 64
+  chunk_size: 512
+  upload_dir: uploads
+keyword_store:
+  b: 0.75
+  k1: 1.5
+  provider: bm25
+  uri: null
+llm:
+  api_key: sk-e157c45c35b14fe1a9fc2c34b69b62f5
+  base_url: https://api.deepseek.com/v1
+  model: deepseek-chat
+  provider: openai_compat
+ragas:
+  context_max_chars: 2000
+  enabled: true
+  judge_api_key: sk-e157c45c35b14fe1a9fc2c34b69b62f5
+  judge_base_url: https://api.deepseek.com/v1
+  judge_embedding_model: text-embedding-3-small
+  judge_model: deepseek-chat
+  judge_provider: openai_compat
+  metrics:
+  - faithfulness
+  - answer_relevancy
+  - context_precision
+  - context_recall
+  reference_max_chars: 4000
+  sample_size: 20
+  top_k: 5
+reranker:
+  api_key: null
+  model: null
+  provider: null
+  top_k: 20
+retrieval:
+  candidate_multiplier: 4
+  max_per_doc: 0
+  min_candidate_k: 40
+  mmr_lambda: 0.5
+  rrf_k: 60
+  top_k: 10
+  use_mmr: false
+  use_rrf: true
+tenant:
+  default: default
+vector_store:
+  collection_name: null
+  collection_prefix: stdrag_
+  provider: inmemory
+  token: null
+  uri: null

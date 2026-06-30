@@ -13,9 +13,12 @@ from standard_rag.chunkers.recursive import RecursiveChunker, _estimate_tokens
 
 _MD_HEADER = re.compile(r"^(#{1,6})\s+(.*)$", re.MULTILINE)
 _NUMBERED_HEADER = re.compile(
-    r"^[ \t]*(\d+(?:\.\d+){0,5})[\.、]?[ \t]+([^\n|]{1,80})[ \t]*$",
+    r"^[ \t]*(\d+(?:\.\d+){0,5})[\.、]?[ \t\n]+([^\n|]{1,80})[ \t]*$",
     re.MULTILINE,
 )
+
+# 用于清理标题中的装饰性字符（目录中的点号、页码等）
+_TITLE_CLEANUP = re.compile(r'[．.。…]{2,}.*$')  # 匹配连续的点号及其后的内容（页码）
 
 
 def _looks_like_numbered_header(title: str) -> bool:
@@ -46,6 +49,7 @@ class StructuralChunker(Chunker):
         chunks: list[Chunk] = []
         idx = 0
         for section_path, body in sections:
+            # 跳过空内容的 section（一级标题占位）
             if not body.strip():
                 continue
             sub_chunks = self._fallback.chunk(Document(
@@ -84,7 +88,13 @@ class StructuralChunker(Chunker):
             start = match_end
             end = matches[i + 1][0] if i + 1 < len(matches) else len(text)
             body = text[start:end].strip()
-            sections.append((path, body))
+
+            # 即使 body 为空，也要记录标题（用于层级维护）
+            # 但只有非空 body 才作为实际分块
+            if body:
+                sections.append((path, body))
+            elif level == 1:  # 一级标题即使空内容也保留，用于层级占位
+                sections.append((path, ""))
         return sections
 
     def _find_headers(self, text: str) -> list[tuple[int, int, int, str]]:
@@ -102,7 +112,11 @@ class StructuralChunker(Chunker):
                 continue
             number = m.group(1).rstrip(".")
             level = min(number.count(".") + 1, 6)
-            headers.append((m.start(), m.end(), level, f"{number} {title_tail}"))
+
+            # 清理标题：去掉目录中的点号和页码
+            cleaned_title = _TITLE_CLEANUP.sub('', title_tail).strip()
+
+            headers.append((m.start(), m.end(), level, f"{number} {cleaned_title}"))
 
         headers.sort(key=lambda item: item[0])
         return headers
