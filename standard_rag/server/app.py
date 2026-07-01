@@ -2,7 +2,8 @@
 
 设计文档 §4 第 142-146 行：server/ 拆为 app + routes + admin + static。
 - app.py: create_app 工厂 + 挂载静态资源 + /
-- routes.py: 业务路由（/ingest /retrieve /answer /docs /metrics /query_logs /admin/traces /admin/eval）
+- routes.py: 业务路由（/ingest /retrieve /answer /docs /metrics /query_logs）
+- eval_routes.py: 评估路由（/admin/benchmarks /admin/eval）
 - admin.py: 配置管理路由（/admin/config /admin/config.yaml）
 - static/index.html: 网页管理 UI（六页布局）
 """
@@ -18,6 +19,7 @@ from standard_rag.config import Settings
 from standard_rag.sdk import RAGClient
 from standard_rag.server.admin import register_admin
 from standard_rag.server.routes import register_routes
+from standard_rag.server.eval_routes import register_eval_routes
 from standard_rag.server.file_import import register_file_import_routes
 
 _STATIC_DIR = Path(__file__).parent / "static"
@@ -33,6 +35,7 @@ def create_app(settings: Settings | None = None, client: RAGClient | None = None
     app.state.rag = rag
 
     register_routes(app, rag)
+    register_eval_routes(app, rag)
     register_admin(app, rag)
     register_file_import_routes(app, rag)
 

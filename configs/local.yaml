@@ -1,0 +1,64 @@
+# standard-rag 本地开发配置
+# 连接 Docker 中的 MySQL 和 Milvus
+
+tenant:
+  default: default
+
+database:
+  provider: mysql
+  host: localhost
+  port: 3307
+  user: root
+  password: root
+  database: standard_rag
+
+embedder:
+  provider: bge_small_zh
+  model: models/bge-small-zh-v1.5
+  dim: 512
+  device: cuda
+
+vector_store:
+  provider: milvus
+  uri: localhost:19530
+  collection_prefix: stdrag_
+  collection_name: dureader_5k
+
+keyword_store:
+  provider: bm25
+  k1: 1.5
+  b: 0.75
+
+reranker:
+  provider: null
+  top_k: 20
+
+llm:
+  provider: stub
+  model: null
+  base_url: null
+  api_key: null
+
+retrieval:
+  top_k: 10
+  rrf_k: 60
+  use_rrf: true
+  mmr_lambda: 0.5
+  use_mmr: false
+  candidate_multiplier: 4
+  min_candidate_k: 40
+  max_per_doc: 0
+
+ingest:
+  chunk_size: 800
+  chunk_overlap: 100
+  upload_dir: ./uploads
+
+agent:
+  enabled: false
+  max_steps: 5
+  conf_thresh: 0.8
+
+cache:
+  provider: null
+  similarity_threshold: 0.95

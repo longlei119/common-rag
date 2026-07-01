@@ -359,6 +359,18 @@ class MySQLMetaStore:
         conn.commit()
         return cursor.rowcount
 
+    def clear_tenant(self, tenant_id: str) -> int:
+        """删除指定租户的所有数据（docs + chunks）。"""
+        conn = self._conn()
+        cursor = conn.cursor()
+        # 先删除 chunks
+        cursor.execute("DELETE FROM chunks WHERE tenant_id=%s", (tenant_id,))
+        # 再删除 docs
+        cursor.execute("DELETE FROM docs WHERE tenant_id=%s", (tenant_id,))
+        deleted = cursor.rowcount
+        conn.commit()
+        return deleted
+
     # ---- chunk ----
     def upsert_chunks(self, chunks: list[Chunk]) -> None:
         conn = self._conn()

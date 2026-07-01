@@ -30,6 +30,7 @@ config*.yaml
 data/dureader_corpus.json
 data/dureader_split/
 data/dureader_5k/
+benchmark_test_data/
 *.db
 *.db/
 

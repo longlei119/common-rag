@@ -194,6 +194,14 @@ class MilvusVectorStore(VectorStore):
             )
         return count
 
+    def drop_collection(self, collection_name: str) -> None:
+        """删除整个集合。"""
+        try:
+            self._client.drop_collection(collection_name)
+        except Exception:
+            # 集合可能不存在，忽略
+            pass
+
     def get_by_ids(self, chunk_ids: list[str]) -> list[Chunk]:
         if not chunk_ids:
             return []
